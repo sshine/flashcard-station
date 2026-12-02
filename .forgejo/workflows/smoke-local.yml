@@ -1,0 +1,16 @@
+name: Smoke (local)
+
+# Dispatched by forgejo-local-runner before a real release. It proves the
+# ephemeral runner, the microVM and the Nix store without pushing anything.
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: local
+    steps:
+      - name: Prove the guest works
+        run: |
+          echo "forgejo-local-runner is working"
+          nix --version
+          git --version
