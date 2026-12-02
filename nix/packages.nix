@@ -1,0 +1,187 @@
+# The builds, through crane rather than crate2nix: this workspace has one
+# crate that compiles for wasm32 only, and a cross target is the one thing
+# crate2nix does not do cleanly. One Cargo.lock either way, one derivation
+# per crate, so an unchanged dependency is a store hit.
+#
+# The server's build excludes the app crate, and the app's targets
+# wasm32-unknown-unknown; every host-side cargo command in the justfile and
+# the hooks matches that split.
+{
+  inputs,
+  lib,
+  ...
+}:
+{
+  perSystem =
+    { pkgs, ... }:
+    let
+      # The toolchain from rust-toolchain.toml, which names wasm32 as a
+      # target: one toolchain for both builds.
+      toolchain = pkgs.rust-bin.fromRustupToolchainFile ../rust-toolchain.toml;
+
+      craneLib = (inputs.crane.mkLib pkgs).overrideToolchain toolchain;
+
+      # Cargo files plus the committed offline query cache: crane's own
+      # filter drops `.sqlx/`, and the sqlx macros read it at compile time.
+      # The static assets travel with the frontend derivation below.
+      src = lib.cleanSourceWith {
+        src = ../.;
+        filter = path: type: craneLib.filterCargoSources path type || lib.hasInfix ".sqlx" path;
+      };
+
+      version = (lib.importTOML ../Cargo.toml).workspace.package.version;
+
+      # Everything both native builds share.
+      common = {
+        inherit src version;
+        strictDeps = true;
+        # The offline query cache is committed; no database in a sandbox.
+        SQLX_OFFLINE = "true";
+      };
+
+      # The app crate is wasm-only; every native cargo command in this
+      # workspace excludes it, and the wasm build selects it alone.
+      nativeArgs = common // {
+        cargoExtraArgs = "--locked --workspace --exclude station-app";
+      };
+
+      cargoArtifacts = craneLib.buildDepsOnly (
+        nativeArgs
+        // {
+          pname = "station-deps";
+        }
+      );
+
+      station-server = craneLib.buildPackage (
+        nativeArgs
+        // {
+          pname = "station-server";
+          inherit cargoArtifacts;
+          meta = {
+            description = "chinese.shine.town: the PWA, the JSON API, the agent-tutor pages";
+            homepage = "https://chinese.shine.town";
+            mainProgram = "station-server";
+            license = with lib.licenses; [
+              mit
+              asl20
+            ];
+            platforms = lib.platforms.unix;
+          };
+        }
+      );
+
+      # The wasm half. Deps built for the target, the crate built once.
+      wasmArgs = common // {
+        CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
+        cargoExtraArgs = "--locked --package station-app";
+      };
+
+      wasmDeps = craneLib.buildDepsOnly (
+        wasmArgs
+        // {
+          pname = "station-app-deps";
+        }
+      );
+
+      # The CLI must match the crate pin exactly; wasm-bindgen refuses to
+      # run against a wasm built by another point release. nixpkgs ships a
+      # slightly older one, so this builds the pinned version from source —
+      # deterministic, and one build shared by every use.
+      wasmBindgen = pkgs.buildWasmBindgenCli rec {
+        version = "0.2.130";
+        src = pkgs.fetchCrate {
+          pname = "wasm-bindgen-cli";
+          inherit version;
+          hash = "sha256-9Og1O/6/VC3sc5hBjoIWBErmLW2UHGMsTQO+6+m/dng=";
+        };
+        cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+          inherit src;
+          pname = "wasm-bindgen-cli";
+          inherit version;
+          hash = "sha256-j81sUf1m5yXU4FJfGj7GV+hdqVCV8mRmNb0QIsMCjqw=";
+        };
+      };
+
+      station-app-wasm = craneLib.buildPackage (
+        wasmArgs
+        // {
+          pname = "station-app-wasm";
+          cargoArtifacts = wasmDeps;
+          doCheck = false;
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out
+            cp target/wasm32-unknown-unknown/release/station-app.wasm $out/
+            runHook postInstall
+          '';
+        }
+      );
+
+      # The browser-visible frontend: the wasm-bindgen glue plus the static
+      # shell, laid out as the server serves them.
+      frontend = pkgs.stdenv.mkDerivation {
+        pname = "flashcard-station-frontend";
+        inherit version;
+        dontUnpack = true;
+        nativeBuildInputs = [ wasmBindgen ];
+        buildPhase = ''
+          mkdir -p $out/icons
+          wasm-bindgen --target web --out-dir $out ${station-app-wasm}/station-app.wasm
+          cp ${../crates/station-app/web}/*.* $out/
+          cp ${../crates/station-app/web}/icons/* $out/icons/
+        '';
+        # No installPhase: buildPhase wrote to $out already.
+        installPhase = "true";
+        meta = {
+          description = "The flashcard-station PWA, as static files";
+          platforms = lib.platforms.unix;
+        };
+      };
+    in
+    {
+      packages = {
+        default = station-server;
+        inherit station-server frontend;
+      }
+      // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        image = pkgs.callPackage ./_image.nix {
+          inherit station-server frontend version;
+        };
+      };
+
+      checks = {
+        inherit station-server frontend;
+
+        # A green build says nothing about whether the binary starts.
+        # --check-config parses and validates everything and exits before
+        # opening a socket or a connection.
+        station-server-starts =
+          pkgs.runCommand "station-server-starts"
+            {
+              nativeBuildInputs = [ station-server ];
+            }
+            ''
+              station-server serve \
+                --bind=0.0.0.0:8080 --health-bind=0.0.0.0:9090 \
+                --base-url=https://chinese.shine.town \
+                --check-config
+              touch $out
+            '';
+
+        # The frontend's one invariant, checked where it is built: the glue
+        # that index.html imports exists.
+        frontend-boots = pkgs.runCommand "frontend-boots" { } ''
+          grep -q station_app.js ${frontend}/index.html
+          test -f ${frontend}/station_app.js
+          test -f ${frontend}/manifest.webmanifest
+          touch $out
+        '';
+      };
+
+      apps.default = {
+        type = "app";
+        program = lib.getExe station-server;
+        meta.description = "Serve chinese.shine.town";
+      };
+    };
+}

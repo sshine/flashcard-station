@@ -1,0 +1,44 @@
+# Rust
+/target/
+
+# Nix
+/.direnv/
+/result
+/result-*
+/hk.pkl
+/image
+/image.tar.gz
+
+# Helm
+/dist/
+
+# Local Postgres (just db-up)
+/.pgdata/
+
+# Frontend build output
+/crates/station-app/dist/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+
+# Editor backups
+*~
+
+# Agentic
+.claude/*
+!.claude/skills/
+!.claude/agents/
+.playwright-mcp/
+
+# End-to-end run artifacts
+/e2e/test-results/
+/e2e/playwright-report/
+
+# walltime run history
+/.walltime.jsonl
