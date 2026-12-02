@@ -1,0 +1,112 @@
+# flashcard-station
+
+[chinese.shine.town](https://chinese.shine.town) — paste Chinese, slice it
+into words, train the words.
+
+A PWA plus a JSON API plus a set of pages written for visiting language
+models. Paste a sentence, a novel chapter or a film's subtitles; a pipeline
+reads it, cuts the Chinese into lexemes, archives it under a project, and
+looks up every word the dictionary does not have yet. The words become
+flashcards, scheduled by FSRS and rated the way Anki rates: Again, Hard,
+Good, Easy.
+
+## The pipeline
+
+One paste travels in phases, each announced as it finishes on the stream the
+paste screen reads:
+
+1. **Slice-and-dice** — the universal prompt classifies the paste; Chinese
+   is segmented into sentences and its words cut out as lexemes, subtitle
+   numbering and timestamps ignored. A paste with no Chinese ends here.
+1. **Indexing** — the archive: the dump lands under a project, sentences as
+   lines, words into a dictionary shared across every project, and one
+   occurrence row per word linking it back to the sentence, the dump and the
+   project it came from.
+1. **Enrichment** — every word the dictionary holds without pinyin is looked
+   up in batches: pinyin, a short gloss, its character class, its HSK level.
+   Only the missing ones; the dictionary never pays twice for a word.
+1. **The report** — what the paste did, in one line.
+
+A word only becomes a card when a training session first shows it, so
+indexing a movie does not flood the deck with its whole vocabulary.
+
+## The screens
+
+- `/` — the public front page: a line of text for visiting agents, and
+  buttons for everyone else.
+- `/app` — the PWA (installable, offline shell): the paste screen with a
+  browser-native clipboard button, the project picker, the flashcards, and
+  the settings (show pinyin / show definition).
+- `/agents`, `/agents/{project}` — the agent-tutor pages: unstyled plain
+  HTML, written for a language model with web search that arrives looking
+  for a job. The first page makes it a tutor and lists the projects; the
+  second is its operating manual for one project: the HSK rules, the
+  project's vocabulary and its sentences.
+
+The app sits behind OIDC (the cluster's Zitadel); the front page and the
+agent pages stay public.
+
+## The crates
+
+| Crate | What it is |
+|---|---|
+| `station-srs` | FSRS-6, pure, no I/O — the scheduler as its own subproject |
+| `station-store` | the Postgres schema and every query, compile-time checked |
+| `station-pipeline` | the phases, on the OpenCode Go gateway through rig |
+| `station-server` | axum: the PWA, the API, the agent pages, the login |
+| `station-app` | the Leptos CSR frontend, built for wasm32 only |
+
+## Nix
+
+```console
+$ nix build .#station-server   # the API server
+$ nix build .#frontend        # the PWA as static files
+$ nix build .#oci-image        # docker-archive tarball running the server
+$ nix flake check             # builds everything and runs the checks
+```
+
+Push the image:
+
+```console
+$ nix build .#image -o image
+$ skopeo copy docker-archive:image docker://git.shine.town/sshine/flashcard-station:0.1.0
+```
+
+The workspace has one crate (`station-app`) that compiles for
+`wasm32-unknown-unknown` only; every host-side cargo command excludes it,
+and the frontend's build wires its wasm up with a pinned `wasm-bindgen`.
+
+## Development
+
+```console
+$ nix develop        # direnv: use flake
+$ just db-up          # a throwaway Postgres on :5433
+$ just ci            # everything the hooks check
+$ just run           # serve against the local database
+```
+
+- The queries are compile-time checked against the committed `.sqlx/` cache;
+  `just sqlx-prepare` regenerates it (needs `just db-up`).
+- The LLM is reached through the OpenCode Go gateway: `OPENCODE_API_KEY`,
+  and `OPENCODE_GO_BASE_URL` when it is not the public one.
+
+## Helm
+
+```console
+$ helm install flashcard-station chart/flashcard-station \
+    --set postgres.existingSecret=flashcard-station-db-app \
+    --set llm.existingSecret=flashcard-station-llm \
+    --set sessionKey.existingSecret=flashcard-station-session-key
+```
+
+The chart is the workload and nothing else: the database and the route are
+the cluster's business, declared beside the release. The cluster vendors the
+chart by version (`charts.toml` in kubenix-cluster) and rolls the image with
+Keel on `:latest`.
+
+## Deferred
+
+The tool-calling loop in the pipeline (each phase is a plain structured
+prompt today), the FSRS optimizer that personalises the weights from the
+`reviews` log, translation of non-Chinese pastes, and offline review sync
+for the PWA.
