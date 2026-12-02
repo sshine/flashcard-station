@@ -6,16 +6,29 @@
 //! lives behind the login at `/app`, as a client-side app. This page links
 //! to it, and names the agent instructions, and that is all it does.
 
+use std::sync::OnceLock;
+
 use axum::{extract::State, response::Html};
 use maud::{PreEscaped, html};
 
 use crate::state::AppState;
 
+/// When this process started. With one replica and a Recreate strategy, that
+/// is the last time the Deployment rolled — a chart fix that restarts the
+/// pod moves it, while the image's own stamp stays put.
+static ROLLED_AT: OnceLock<chrono::DateTime<chrono::Utc>> = OnceLock::new();
+
+/// Records the rollout time, once, at startup.
+pub fn mark_rolled() {
+    let _ = ROLLED_AT.set(chrono::Utc::now());
+}
+
 /// `GET /`: the landing page.
 pub async fn page(State(state): State<AppState>) -> Html<String> {
     let agents_url = crate::state::absolute(&state.config.base_url, "/agents");
     let app_url = crate::state::absolute(&state.config.base_url, "/app");
-    let released = release_line();
+    let released = image_line();
+    let rolled = rolled_line();
 
     let body = html! {
         (PreEscaped(r#"<!DOCTYPE html>"#))
@@ -48,6 +61,7 @@ pub async fn page(State(state): State<AppState>) -> Html<String> {
                         a.button.secondary href="/agents" { "Agent instructions" }
                     }
                     p.release { (released) }
+                    p.release { (rolled) }
                 }
             }
         }
@@ -57,13 +71,24 @@ pub async fn page(State(state): State<AppState>) -> Html<String> {
 
 /// When this image was released: the git commit's timestamp, embedded at
 /// build time by the flake. A dirty-tree build has none.
-fn release_line() -> String {
+///
+/// A chart-only change does not move this, because the image did not change;
+/// [`rolled_line`] is the one that moves on every rollout.
+fn image_line() -> String {
     let epoch = option_env!("STATION_RELEASE_EPOCH")
         .and_then(|raw| raw.parse::<i64>().ok())
         .filter(|epoch| *epoch > 1);
     match epoch.and_then(|epoch| chrono::DateTime::from_timestamp(epoch, 0)) {
-        Some(released) => format!("Released {} UTC", released.format("%Y-%m-%d %H:%M")),
-        None => "Development build".to_owned(),
+        Some(released) => format!("Image released {} UTC", released.format("%Y-%m-%d %H:%M")),
+        None => "Image released as a development build".to_owned(),
+    }
+}
+
+/// When the Deployment last rolled: this process's start.
+fn rolled_line() -> String {
+    match ROLLED_AT.get() {
+        Some(rolled) => format!("Deployment rolled {} UTC", rolled.format("%Y-%m-%d %H:%M")),
+        None => "Deployment roll time not recorded".to_owned(),
     }
 }
 

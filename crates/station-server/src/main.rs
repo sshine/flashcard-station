@@ -81,6 +81,9 @@ async fn migrate(database: &cli::DatabaseArgs) -> Result<(), error::StartupError
 /// then the two listeners.
 async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
     cli::init_tracing(&args.log);
+    // The front page quotes the last rollout; with one replica and Recreate,
+    // this process starting is that moment.
+    frontpage::mark_rolled();
 
     let pool = station_store::connect(
         &args.database.url()?,
