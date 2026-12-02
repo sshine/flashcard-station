@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, project_id, word_id, stability, difficulty, due, last_review\n         FROM cards WHERE project_id = $1 AND word_id = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "word_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "word_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "stability",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "stability"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "difficulty",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "difficulty"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "due",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "due"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "last_review",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "last_review"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "cb924be4920fb166f1301bcd262ceb773812bccc4d8baf00b7da502e2addb7f9"
+}

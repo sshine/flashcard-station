@@ -1,0 +1,217 @@
+//! The flashcard screen: a hanzi on the front, the flip, four buttons.
+
+use leptos::prelude::*;
+
+use card_rs::Variant;
+use card_rs::leptos::{Card, Content, Footer, Header as PanelHeader, Title};
+
+use crate::api::{self, Card, Project, Queue, ReviewOutcome};
+use crate::app::Screen;
+use crate::screens::Header;
+use crate::settings::Settings;
+
+/// One training session in one project.
+#[component]
+pub fn Training(
+    project: Project,
+    set_screen: WriteSignal<Screen>,
+    settings: ReadSignal<Settings>,
+    set_settings: WriteSignal<Settings>,
+) -> impl IntoView {
+    let (cards, set_cards) = signal(Vec::<Card>::new());
+    let (stats, set_stats) = signal(crate::api::Stats::default());
+    let (position, set_position) = signal(0usize);
+    let (flipped, set_flipped) = signal(false);
+    let (loaded, set_loaded) = signal(false);
+    let (reviewed, set_reviewed) = signal(0usize);
+    let (error, set_error) = signal(String::new());
+
+    // A component body runs once; a plain spawn is all "fetch on mount" is.
+    {
+        let project_id = project.id.clone();
+        leptos::task::spawn_local(async move {
+            match api::get::<Queue>(&format!("/api/projects/{project_id}/queue")).await {
+                Ok(queue) => {
+                    // Due cards first, then today's new words: a session
+                    // settles its debts before it introduces anything.
+                    let mut session = queue.due;
+                    session.extend(queue.new);
+                    set_cards.set(session);
+                    set_stats.set(queue.stats);
+                    set_loaded.set(true);
+                }
+                Err(err) => set_error.set(err),
+            }
+        });
+    }
+
+    // The settings screen may change these mid-session; a back-and-forth
+    // repains the card that is on the table.
+    let _ = (settings.get(), set_settings);
+
+    let total = move || cards.get().len();
+    let current = move || cards.get().get(position.get()).cloned();
+    let finished = move || loaded.get() && position.get() >= total();
+
+    // A component's children are an FnOnce closure, which would otherwise
+    // move the name out of the render closure's environment on every
+    // render; one clone here, one clone per render, and both closures stay
+    // callable.
+    let project_name = project.name.clone();
+
+    // One closure per button, fresh each render: signals are Copy, and the
+    // one owned value — the project id — is shared behind an Rc so the
+    // factory stays callable as many times as there are buttons.
+    // Arc rather than Rc: a view must be Send, even one that only ever
+    // renders in a browser.
+    let project_id: std::sync::Arc<str> = std::sync::Arc::from(project.id.as_str());
+    let rate = move |rating: &'static str| {
+        let project_id = project_id.clone();
+        let set_flipped = set_flipped;
+        let set_position = set_position;
+        let set_reviewed = set_reviewed;
+        let set_error = set_error;
+        move |_: leptos::ev::MouseEvent| {
+            let Some(card) = cards.get().get(position.get()).cloned() else {
+                return;
+            };
+            let body = serde_json::json!({ "word_id": card.word_id, "rating": rating }).to_string();
+            let project_id = project_id.to_string();
+            leptos::task::spawn_local(async move {
+                let path = format!("/api/projects/{project_id}/review");
+                match api::post::<ReviewOutcome>(&path, &body).await {
+                    // The outcome's interval is the scheduler's business;
+                    // the session's is to move on.
+                    Ok(_) => {
+                        set_flipped.set(false);
+                        set_position.update(|position| *position += 1);
+                        set_reviewed.update(|reviewed| *reviewed += 1);
+                    }
+                    Err(err) => set_error.set(err),
+                }
+            });
+        }
+    };
+
+    let settings_now = move || settings.get();
+
+    move || {
+        if !error.get().is_empty() {
+            return view! {
+                <div class="screen">
+                    <Header title="Training" set_screen />
+                    <p class="error">{move || error.get()}</p>
+                </div>
+            }
+            .into_any();
+        }
+        if finished() {
+            let reviewed = reviewed.get_untracked();
+            // Children closures own what they capture; this clone is taken
+            // per render so the render closure itself keeps nothing moved.
+            let title_name = project_name.clone();
+            return view! {
+                <div class="screen">
+                    <Header title="Training" set_screen />
+                    <div class="summary">
+                        <Card variant=Variant::Default>
+                            <PanelHeader>
+                                <Title>{title_name}</Title>
+                            </PanelHeader>
+                            <Content>
+                                <p>
+                                    {move || {
+                                        if reviewed == 0 { "Nothing was due. Paste something new.".to_owned() }
+                                        else { format!("Reviewed {reviewed} cards. 到明天见！") }
+                                    }}
+                                </p>
+                                <p class="hint">
+                                    {move || {
+                                        let numbers = stats.get();
+                                        format!(
+                                            "{} words in the project, {} trained, {} still due.",
+                                            numbers.words, numbers.reviews, numbers.due
+                                        )
+                                    }}
+                                </p>
+                            </Content>
+                            <Footer>
+                                <button class="primary" on:click=move |_| set_screen.set(Screen::Home)>
+                                    "Done"
+                                </button>
+                            </Footer>
+                        </Card>
+                    </div>
+                </div>
+            }
+            .into_any();
+        }
+        match current() {
+            None => view! {
+                <div class="screen">
+                    <Header title="Training" set_screen />
+                    <p class="loading">"Loading…"</p>
+                </div>
+            }
+            .into_any(),
+            Some(card) => {
+                let settings_value = settings_now();
+                view! {
+                    <div class="screen">
+                        <Header title="Training" set_screen />
+                        <div class="progress">
+                            {move || format!("{} / {}", position.get() + 1, total())}
+                        </div>
+                        <div
+                            class="card3d"
+                            class:flipped=move || flipped.get()
+                            on:click=move |_| set_flipped.update(|flipped| *flipped = !*flipped)
+                        >
+                            <div class="face front">
+                                <span class="hanzi">{card.hanzi.clone()}</span>
+                            </div>
+                            <div class="face back">
+                                <span class="hanzi">{card.hanzi.clone()}</span>
+                                {settings_value.show_pinyin
+                                    .then(|| view! {
+                                        <span class="pinyin">
+                                            {card.pinyin.clone().unwrap_or_default()}
+                                        </span>
+                                    })}
+                                {settings_value.show_definition
+                                    .then(|| view! {
+                                        <div class="definition">
+                                            {card.gloss.clone().unwrap_or_default()}
+                                            {card.char_class.clone()
+                                                .map(|class| view! { <span class="class">{class}</span> })
+                                            }
+                                            {card.hsk_level
+                                                .map(|level| view! { <span class="hsk">{"HSK "}{level}</span> })
+                                            }
+                                        </div>
+                                    })}
+                            </div>
+                        </div>
+                        <p class="hint">{move || if flipped.get() { "How well did you know it?" } else { "Tap the card to flip" } }</p>
+                        <div class="ratings">
+                            <button class="rate again" on:click=rate("again")>"Again"</button>
+                            <button class="rate hard" on:click=rate("hard")>"Hard"</button>
+                            <button class="rate good" on:click=rate("good")>"Good"</button>
+                            <button class="rate easy" on:click=rate("easy")>"Easy"</button>
+                        </div>
+                    </div>
+                }
+                .into_any()
+            }
+        }
+    }
+}
+
+/// The project's numbers, for the summary card when a session quotes them.
+#[allow(dead_code)]
+fn quote(stats: &crate::api::Stats) -> String {
+    format!(
+        "{} words, {} cards, {} due",
+        stats.words, stats.cards, stats.due
+    )
+}

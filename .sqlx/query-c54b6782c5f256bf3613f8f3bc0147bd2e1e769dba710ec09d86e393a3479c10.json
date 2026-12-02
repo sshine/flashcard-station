@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE words SET pinyin = $2, gloss = $3, char_class = $4, hsk_level = $5 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c54b6782c5f256bf3613f8f3bc0147bd2e1e769dba710ec09d86e393a3479c10"
+}

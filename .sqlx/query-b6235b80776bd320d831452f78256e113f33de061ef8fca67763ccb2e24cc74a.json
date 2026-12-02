@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o\n              WHERE o.project_id = $1) AS \"words!\",\n             (SELECT COUNT(*) FROM cards c WHERE c.project_id = $1) AS \"cards!\",\n             (SELECT COUNT(*) FROM cards c\n              WHERE c.project_id = $1 AND c.due <= $2) AS \"due!\",\n             (SELECT COUNT(*) FROM reviews r JOIN cards c ON c.id = r.card_id\n              WHERE c.project_id = $1) AS \"reviews!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "words!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "cards!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "due!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "reviews!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "b6235b80776bd320d831452f78256e113f33de061ef8fca67763ccb2e24cc74a"
+}

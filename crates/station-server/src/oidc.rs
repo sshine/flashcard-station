@@ -1,0 +1,286 @@
+//! The OIDC login: a hand-rolled authorization-code flow with PKCE, against
+//! the cluster's Zitadel.
+//!
+//! The id_token's signature is not verified locally. That is a deliberate
+//! trade for how narrow the flow is: the code arrives over TLS at a redirect
+//! URI this service registered, tied to a state and a PKCE verifier that
+//! never left the browser's cookie jar and this request, and it is exchanged
+//! directly with the provider's token endpoint. Whose token it is, this
+//! service learns by asking the provider's userinfo endpoint over the same
+//! TLS — the provider is the one that knows. The day a second relying party
+//! has to trust these cookies, JWKS verification goes in here.
+
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect, Response},
+};
+use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use cookie::time::Duration;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use url::Url;
+
+use crate::{
+    error::ApiError,
+    session,
+    state::{AppState, Oidc},
+};
+
+/// The provider's endpoints, from the issuer's discovery document.
+///
+/// Read once at startup: a login is a bad moment to discover the provider
+/// moved, and no request should pay for it.
+pub async fn discover(
+    issuer: &str,
+    client_id: &str,
+    client_secret: Option<String>,
+) -> Result<Oidc, crate::error::StartupError> {
+    let issuer = parse_issuer(issuer)?;
+    let discovery: serde_json::Value = reqwest::Client::new()
+        .get(format!("{issuer}/.well-known/openid-configuration"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let endpoint = |field: &'static str| -> Result<Url, crate::error::StartupError> {
+        discovery
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .and_then(|raw| Url::parse(raw).ok())
+            .ok_or(crate::error::StartupError::NoEndpoint(field))
+    };
+
+    Ok(Oidc {
+        authorization_endpoint: endpoint("authorization_endpoint")?,
+        token_endpoint: endpoint("token_endpoint")?,
+        userinfo_endpoint: endpoint("userinfo_endpoint")?,
+        client_id: client_id.to_owned(),
+        client_secret,
+    })
+}
+
+/// An issuer with no trailing slash, or none at all.
+fn parse_issuer(raw: &str) -> Result<Url, crate::error::StartupError> {
+    Url::parse(raw.trim_end_matches('/'))
+        .map_err(|_| crate::error::StartupError::NoEndpoint("issuer (STATION_OIDC_ISSUER)"))
+}
+
+/// `GET /auth/login`: the redirect that starts the flow.
+///
+/// The state and the PKCE verifier travel in a ten-minute cookie rather than
+/// server memory, so a restart in the middle of a login loses nothing but
+/// the login.
+pub async fn login(State(state): State<AppState>) -> Result<(CookieJar, Redirect), ApiError> {
+    let oidc = &state.config.oidc;
+    let mut random = [0u8; 32];
+    let _ = getrandom::fill(&mut random);
+    let verifier = URL_SAFE_NO_PAD.encode(random);
+    let csrf = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+
+    let mut authorize = oidc.authorization_endpoint.clone();
+    authorize.query_pairs_mut().extend_pairs([
+        ("response_type", "code"),
+        ("client_id", oidc.client_id.as_str()),
+        (
+            "redirect_uri",
+            login_redirect_uri(&state.config.base_url).as_str(),
+        ),
+        ("scope", "openid profile"),
+        ("state", csrf.as_str()),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ]);
+
+    let jar = CookieJar::new().add(login_cookie(csrf, verifier, state.config.insecure_cookies));
+    Ok((jar, Redirect::to(authorize.as_str())))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Callback {
+    code: String,
+    state: String,
+}
+
+/// `GET /auth/callback`: the provider's answer, exchanged for a session.
+pub async fn callback(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Query(callback): Query<Callback>,
+) -> Result<Response, ApiError> {
+    // The state round-trips through the browser's cookie jar; a callback
+    // whose state does not match it is not this login.
+    let login = jar
+        .get(session::LOGIN_COOKIE)
+        .map(|cookie| cookie.value().to_owned())
+        .ok_or_else(|| {
+            ApiError::bad_request("the login has expired; start again from the front page")
+        })?;
+    let (csrf, verifier) = login.split_once('.').ok_or_else(|| {
+        ApiError::bad_request("the login has expired; start again from the front page")
+    })?;
+    if callback.state != csrf {
+        return Err(ApiError::bad_request("the login's state did not match"));
+    }
+
+    let oidc = &state.config.oidc;
+    let redirect_uri = login_redirect_uri(&state.config.base_url);
+
+    let mut form = vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("code", callback.code.clone()),
+        ("redirect_uri", redirect_uri),
+        ("client_id", oidc.client_id.clone()),
+        ("code_verifier", verifier.to_owned()),
+    ];
+    if let Some(secret) = &oidc.client_secret {
+        form.push(("client_secret", secret.clone()));
+    }
+
+    let token: serde_json::Value = reqwest::Client::new()
+        .post(oidc.token_endpoint.clone())
+        .form(&form)
+        .send()
+        .await
+        .map_err(ApiError::internal)?
+        .error_for_status()
+        .map_err(|source| ApiError {
+            status: StatusCode::UNAUTHORIZED,
+            message: format!("the provider refused the code: {source}"),
+        })?
+        .json()
+        .await
+        .map_err(ApiError::internal)?;
+
+    let access_token = token
+        .get("access_token")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| ApiError::bad_request("the provider returned no access token"))?
+        .to_owned();
+
+    // Whose session this is, from the provider's own mouth. A userinfo that
+    // refuses the token refuses the login.
+    let userinfo: serde_json::Value = reqwest::Client::new()
+        .get(oidc.userinfo_endpoint.clone())
+        .bearer_auth(&access_token)
+        .send()
+        .await
+        .map_err(ApiError::internal)?
+        .error_for_status()
+        .map_err(|source| ApiError {
+            status: StatusCode::UNAUTHORIZED,
+            message: format!("the provider would not vouch for this token: {source}"),
+        })?
+        .json()
+        .await
+        .map_err(ApiError::internal)?;
+
+    if userinfo
+        .get("sub")
+        .and_then(serde_json::Value::as_str)
+        .is_none()
+    {
+        return Err(ApiError::bad_request("the provider returned no subject"));
+    }
+
+    let jar = jar
+        .remove(plain_cookie(session::LOGIN_COOKIE, String::new(), 0, true))
+        .add(session_cookie(
+            session::mint(&state.config.session_key, state.config.session_max_age_days),
+            state.config.session_max_age_days,
+            state.config.insecure_cookies,
+        ));
+    Ok((jar, Redirect::to(&format!("{}/app", state.config.base_url))).into_response())
+}
+
+/// `GET /auth/logout`: the session is the cookie, so clearing it is the
+/// whole logout.
+pub async fn logout(jar: CookieJar) -> (CookieJar, Redirect) {
+    let jar = jar.remove(plain_cookie(
+        session::SESSION_COOKIE,
+        String::new(),
+        0,
+        true,
+    ));
+    (jar, Redirect::to("/"))
+}
+
+/// The URI the provider redirects back to, under the public name.
+fn login_redirect_uri(base_url: &Url) -> String {
+    let mut uri = base_url.clone();
+    uri.set_path("/auth/callback");
+    uri.set_query(None);
+    uri.to_string()
+}
+
+fn login_cookie(csrf: String, verifier: String, insecure: bool) -> Cookie<'static> {
+    let mut cookie = plain_cookie(
+        session::LOGIN_COOKIE,
+        format!("{csrf}.{verifier}"),
+        600,
+        insecure,
+    );
+    cookie.set_same_site(SameSite::Lax);
+    cookie
+}
+
+fn session_cookie(value: String, max_age_days: i64, insecure: bool) -> Cookie<'static> {
+    let mut cookie = plain_cookie(
+        session::SESSION_COOKIE,
+        value,
+        max_age_days * 86_400,
+        insecure,
+    );
+    cookie.set_same_site(SameSite::Lax);
+    cookie
+}
+
+fn plain_cookie(name: &str, value: String, max_age: i64, insecure: bool) -> Cookie<'static> {
+    let mut cookie = Cookie::new(name.to_owned(), value);
+    cookie.set_path("/");
+    cookie.set_http_only(true);
+    cookie.set_max_age(Duration::seconds(max_age));
+    if !insecure {
+        cookie.set_secure(true);
+    }
+    cookie
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_login_cookie_carries_the_state_and_the_verifier_as_one_value() {
+        let cookie = login_cookie("some-state".to_owned(), "some-verifier".to_owned(), true);
+        assert_eq!(cookie.value(), "some-state.some-verifier");
+        assert_eq!(cookie.name(), session::LOGIN_COOKIE);
+    }
+
+    #[test]
+    fn a_session_cookie_is_marked_secure_unless_told_otherwise() {
+        assert!(
+            session_cookie("v".to_owned(), 30, false)
+                .secure()
+                .unwrap_or(false)
+        );
+        assert!(session_cookie("v".to_owned(), 30, true).secure().is_none());
+    }
+
+    #[test]
+    fn the_redirect_uri_is_the_public_name_with_the_callback_path() {
+        let base = Url::parse("https://chinese.shine.town").expect("url");
+        assert_eq!(
+            login_redirect_uri(&base),
+            "https://chinese.shine.town/auth/callback"
+        );
+    }
+}

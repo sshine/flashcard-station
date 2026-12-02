@@ -1,0 +1,52 @@
+//! What every handler shares: the pool, the gateway, the scheduler, and the
+//! one copy of the settings the CLI produced.
+
+use std::path::PathBuf;
+
+use url::Url;
+
+/// The service, as a handler sees it.
+#[derive(Clone)]
+pub struct AppState {
+    pub pool: station_store::Pool,
+    pub llm: station_pipeline::Llm,
+    pub scheduler: station_srs::Scheduler,
+    pub config: Config,
+}
+
+#[derive(Clone)]
+pub struct Config {
+    /// The public name: what the agent pages link with.
+    pub base_url: Url,
+    /// Where the built frontend lives.
+    pub static_root: PathBuf,
+    /// Drop Secure from cookies, for plain-HTTP localhost.
+    pub insecure_cookies: bool,
+    pub session_max_age_days: i64,
+    /// 32 bytes, from a mounted file deployed or generated locally.
+    pub session_key: [u8; 32],
+    /// New cards a training session introduces alongside the due ones.
+    pub max_new_cards: i64,
+    /// Due cards a training session draws.
+    pub max_due_cards: i64,
+    /// How many sentences the agent-tutor page quotes.
+    pub tutor_sentences: i64,
+    /// How many words the agent-tutor page lists.
+    pub tutor_words: i64,
+    pub oidc: Oidc,
+}
+
+/// The provider's endpoints, read from its discovery document at startup so
+/// a request never has to.
+///
+/// The issuer itself is not kept: everything here is already resolved
+/// against it, and nothing after startup needs the name.
+#[derive(Clone)]
+pub struct Oidc {
+    pub authorization_endpoint: Url,
+    pub token_endpoint: Url,
+    pub userinfo_endpoint: Url,
+    pub client_id: String,
+    /// A confidential client's secret; a public client (PKCE only) has none.
+    pub client_secret: Option<String>,
+}

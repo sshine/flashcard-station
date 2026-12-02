@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE cards SET stability = $3, difficulty = $4, due = $5, last_review = $6\n                 WHERE project_id = $1 AND word_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "13af1609c422255c2efabbc7b690f7930eff773807b5d009f61af89e525a8609"
+}

@@ -1,0 +1,49 @@
+[package]
+name = "station-app"
+description = "The flashcard-station PWA: paste, train, flip — Leptos CSR"
+
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+# A wasm32-only crate: built with --target wasm32-unknown-unknown and
+# wired up by wasm-bindgen; every host-side command in the workspace
+# excludes it.
+[[bin]]
+name = "station-app"
+path = "src/main.rs"
+
+[dependencies]
+leptos = { version = "0.8.23", features = ["csr"] }
+console_error_panic_hook = "0.1.7"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3.77"
+serde = { workspace = true, features = ["derive", "std"] }
+serde_json = { workspace = true }
+
+# The OpenSASS component kit, as a crates.io dep: identical code to what
+# `os add card-rs lep` vendors, one version pin in Cargo.lock.
+card-rs = { version = "0.1.0", features = ["lep"] }
+
+[dependencies.web-sys]
+version = "0.3.77"
+features = [
+  "Window",
+  "Navigator",
+  "Clipboard",
+  "Request",
+  "RequestInit",
+  "Headers",
+  "Response",
+  "ReadableStream",
+  "ReadableStreamDefaultReader",
+  "TextDecoder",
+  "Storage",
+]
+
+[lints]
+workspace = true

@@ -1,0 +1,176 @@
+//! The archive phase: a sliced dump into the database, in one commit.
+
+use std::collections::HashMap;
+
+use uuid::Uuid;
+
+use crate::StoreError;
+use crate::model::{IngestCounts, Word};
+use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder, Transaction};
+
+/// One sentence as the slice-and-dice phase emitted it: the line, and its
+/// words in reading order.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct SlicedSentence {
+    pub text: String,
+    pub words: Vec<String>,
+}
+
+/// A whole sliced dump: sentences as lines, each carrying its lexemes.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct SlicedDump {
+    pub sentences: Vec<SlicedSentence>,
+}
+
+/// What indexing one dump produced: the row it landed in, and the counts the
+/// ingest report quotes.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct IndexedDump {
+    pub dump_id: Uuid,
+    pub counts: IngestCounts,
+}
+
+/// Indexes one dump under a project: the dump row, every sentence as a line,
+/// dictionary entries for words the archive lacks, and one occurrence row
+/// per word position linking each back to its sentence, dump and project.
+///
+/// One transaction, so a failed dump leaves nothing behind and a finished one
+/// is immediately trainable.
+pub async fn index_dump(
+    pool: &PgPool,
+    project_id: Uuid,
+    content: &str,
+    sliced: &SlicedDump,
+) -> Result<IndexedDump, StoreError> {
+    let mut tx: Transaction<'_, Postgres> = pool.begin().await?;
+    let mut counts = IngestCounts::default();
+    let mut word_ids: HashMap<String, Uuid> = HashMap::new();
+    // (sentence, word, position) collected while sentences insert, bound in
+    // one statement afterwards.
+    let mut occurrences: Vec<(Uuid, Uuid, i32)> = Vec::new();
+    let mut distinct: std::collections::HashSet<&str> = std::collections::HashSet::new();
+
+    let dump_id: Uuid = sqlx::query_scalar!(
+        "INSERT INTO dumps (project_id, content) VALUES ($1, $2) RETURNING id",
+        project_id,
+        content
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    for (position, sentence) in sliced.sentences.iter().enumerate() {
+        let sentence_id: Uuid = sqlx::query_scalar!(
+            "INSERT INTO sentences (dump_id, position, text) VALUES ($1, $2, $3) RETURNING id",
+            dump_id,
+            position as i32,
+            sentence.text
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        counts.sentences += 1;
+
+        for (word_position, hanzi) in sentence.words.iter().enumerate() {
+            distinct.insert(hanzi.as_str());
+            let word_id = match word_ids.get(hanzi.as_str()) {
+                Some(id) => *id,
+                None => {
+                    let id = word_id_for(&mut tx, hanzi, &mut counts).await?;
+                    word_ids.insert(hanzi.clone(), id);
+                    id
+                }
+            };
+            occurrences.push((sentence_id, word_id, word_position as i32));
+            counts.occurrences += 1;
+        }
+    }
+    counts.distinct_words = distinct.len() as u64;
+
+    bind_occurrences(&mut tx, dump_id, project_id, &occurrences).await?;
+    tx.commit().await?;
+    Ok(IndexedDump { dump_id, counts })
+}
+
+/// One word's dictionary row, creating it if the archive does not have one.
+async fn word_id_for(
+    tx: &mut PgConnection,
+    hanzi: &str,
+    counts: &mut IngestCounts,
+) -> Result<Uuid, StoreError> {
+    if let Some(id) = sqlx::query_scalar!("SELECT id FROM words WHERE hanzi = $1", hanzi)
+        .fetch_optional(&mut *tx)
+        .await?
+    {
+        return Ok(id);
+    }
+    counts.new_words += 1;
+    let id = sqlx::query_scalar!("INSERT INTO words (hanzi) VALUES ($1) RETURNING id", hanzi)
+        .fetch_one(&mut *tx)
+        .await?;
+    Ok(id)
+}
+
+/// Binds every occurrence of a dump in one INSERT, which is what a movie's
+/// subtitles need: tens of thousands of rows, not tens of thousands of
+/// round-trips.
+async fn bind_occurrences(
+    tx: &mut PgConnection,
+    dump_id: Uuid,
+    project_id: Uuid,
+    occurrences: &[(Uuid, Uuid, i32)],
+) -> Result<(), StoreError> {
+    if occurrences.is_empty() {
+        return Ok(());
+    }
+    let mut builder = QueryBuilder::new(
+        "INSERT INTO word_occurrences (sentence_id, dump_id, project_id, word_id, position) ",
+    );
+    builder.push_values(occurrences, |mut row, (sentence_id, word_id, position)| {
+        row.push_bind(*sentence_id)
+            .push_bind(dump_id)
+            .push_bind(project_id)
+            .push_bind(*word_id)
+            .push_bind(*position);
+    });
+    builder.build().execute(&mut *tx).await?;
+    Ok(())
+}
+
+/// Dictionary entries the archive holds but has never looked up: harvested by
+/// some dump, still waiting for their pinyin and gloss.
+///
+/// The enrichment phase asks for these and nothing else, which is what keeps
+/// the dictionary from paying twice for the same word.
+pub async fn words_without_dictionary(pool: &PgPool, limit: i64) -> Result<Vec<Word>, StoreError> {
+    let words = sqlx::query_as!(
+        Word,
+        r#"SELECT id, hanzi, pinyin, gloss, char_class, hsk_level
+           FROM words WHERE pinyin IS NULL
+           ORDER BY created_at ASC LIMIT $1"#,
+        limit
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(words)
+}
+
+/// Fills in one word's dictionary entry.
+pub async fn update_word_dictionary(
+    pool: &PgPool,
+    id: Uuid,
+    pinyin: &str,
+    gloss: &str,
+    char_class: &str,
+    hsk_level: Option<i16>,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE words SET pinyin = $2, gloss = $3, char_class = $4, hsk_level = $5 WHERE id = $1",
+        id,
+        pinyin,
+        gloss,
+        char_class,
+        hsk_level
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}

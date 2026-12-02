@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<!-- The app shell, served at /app behind the login. Everything trunk would
+     inject is here by hand: one module bootstrap, nothing else. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>flashcard-station</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <meta name="theme-color" content="#2563eb" />
+  </head>
+  <body>
+    <!-- Leptos mounts the app to the body. -->
+    <script type="module">
+      import init from "./station_app.js";
+      init();
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js");
+      }
+    </script>
+  </body>
+</html>
