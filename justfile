@@ -192,6 +192,14 @@ image-push: image
         docker-archive:/dev/stdin "docker://{{ image_name }}:$tag"
     done
 
+# --- release ------------------------------------------------------------------
+
+# Build and push the image and the chart from this machine. CI does not
+# build anything: its one job is to poke Keel after a push to main, and the
+# release path is here, where the registry credentials already live in
+# skopeo's and helm's own configs.
+push: image-push chart-push
+
 # --- chart --------------------------------------------------------------------
 
 # Lint the chart, and fail on any object that renders without a namespace

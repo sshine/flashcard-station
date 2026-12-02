@@ -1,0 +1,24 @@
+name: Deploy
+
+# Nothing here builds. The image and the chart are built and pushed from a
+# workstation with `just push`; this workflow only tells Keel the tag moved,
+# which removes its five-minute poll delay.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  poke:
+    runs-on: nixos
+    steps:
+      # No credentials: keel is a ClusterIP and this runner is in the
+      # cluster. A failure must not fail anything — the poll still rolls.
+      - name: Trigger redeploy
+        continue-on-error: true
+        run: |
+          curl -sS --fail-with-body --connect-timeout 5 --max-time 15 \
+            -X POST http://keel.keel.svc.cluster.local:9300/v1/webhooks/native \
+            -H 'Content-Type: application/json' \
+            -d '{"name":"git.shine.town/sshine/flashcard-station","tag":"latest"}'

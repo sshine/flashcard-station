@@ -12,10 +12,17 @@ broken build, not a review comment.
 
 ## Checking work
 
-`just ci` covers what the hooks and CI run. Run it before claiming
-something builds. The chart's flags are checked against the binary with
+`just ci` covers what the hooks run. Run it before claiming something
+builds. The chart's flags are checked against the binary with
 `just chart-args-check`; a CLI flag renamed without the chart is a
 CrashLoopBackOff, and that check is what catches it before the push.
+
+## Releasing
+
+CI does not build. `just push` builds and pushes the image and the chart
+from this machine (skopeo's and helm's own registry credentials do the
+auth); a push to main then triggers the Forgejo Deploy workflow, whose one
+job is to poke Keel so it rolls `:latest` without waiting for its poll.
 
 ## Commits
 

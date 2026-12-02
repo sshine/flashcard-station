@@ -65,7 +65,13 @@ $ nix build .#oci-image        # docker-archive tarball running the server
 $ nix flake check             # builds everything and runs the checks
 ```
 
-Push the image:
+Push the image and the chart (the release path; CI only pokes Keel):
+
+```console
+$ just push
+```
+
+Or by hand:
 
 ```console
 $ nix build .#image -o image
