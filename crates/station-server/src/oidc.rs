@@ -39,8 +39,12 @@ pub async fn discover(
     client_secret: Option<String>,
 ) -> Result<Oidc, crate::error::StartupError> {
     let issuer = parse_issuer(issuer)?;
+    let mut discovery_url = issuer.clone();
+    // set_path, not format!: an Url's Display writes the root slash, and a
+    // `//.well-known/...` path is what a strict provider 404s.
+    discovery_url.set_path("/.well-known/openid-configuration");
     let discovery: serde_json::Value = reqwest::Client::new()
-        .get(format!("{issuer}/.well-known/openid-configuration"))
+        .get(discovery_url)
         .send()
         .await?
         .error_for_status()?
