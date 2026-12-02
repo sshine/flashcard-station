@@ -66,6 +66,13 @@
         // {
           pname = "station-server";
           inherit cargoArtifacts;
+          # The OIDC round-trip test's handler builds a reqwest client, which
+          # reads the CA store at construction and refuses to start without
+          # one. The sandbox has no /etc/ssl/certs; give the check phase the
+          # bundle the devshell gets.
+          preCheck = ''
+            export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+          '';
           # Compile-time only, so the front page can say when this binary was
           # released. Deliberately not on buildDepsOnly: a new commit must
           # rebuild this crate and nothing else.
