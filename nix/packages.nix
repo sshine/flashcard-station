@@ -126,7 +126,11 @@
         nativeBuildInputs = [ wasmBindgen ];
         buildPhase = ''
           mkdir -p $out/icons
-          wasm-bindgen --target web --out-dir $out ${station-app-wasm}/station-app.wasm
+          # --out-name: the crate's binary is station-app.wasm, and the
+          # static shell imports station_app.js; the name is the contract
+          # between the two builds.
+          wasm-bindgen --target web --out-name station_app \
+            --out-dir $out ${station-app-wasm}/station-app.wasm
           cp ${../crates/station-app/web}/*.* $out/
           cp ${../crates/station-app/web}/icons/* $out/icons/
         '';
