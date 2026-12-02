@@ -44,7 +44,7 @@ tokio = { workspace = true, features = [
   "signal",
   "time",
 ] }
-tower = { workspace = true }
+tower = { workspace = true, features = ["util"] }
 tower-http = { workspace = true, features = ["fs", "set-header"] }
 tokio-stream = { workspace = true, features = ["sync"] }
 futures-core = { workspace = true }
@@ -57,6 +57,11 @@ tracing-subscriber = { workspace = true, features = [
 cookie = "0.18.2"
 url = { workspace = true }
 uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+# A pool the login round-trip test builds without a database: connect_lazy
+# never dials, and the login routes never query.
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio"] }
 
 [lints]
 workspace = true
