@@ -80,7 +80,11 @@ pub async fn login(State(state): State<AppState>) -> Result<(CookieJar, Redirect
     let mut random = [0u8; 32];
     let _ = getrandom::fill(&mut random);
     let verifier = URL_SAFE_NO_PAD.encode(random);
-    let csrf = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    // The state is its own randomness, not a derivation of the verifier: two
+    // values, two purposes, no shared algebra.
+    let mut state_bytes = [0u8; 16];
+    let _ = getrandom::fill(&mut state_bytes);
+    let csrf = URL_SAFE_NO_PAD.encode(state_bytes);
 
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
 
@@ -196,7 +200,11 @@ pub async fn callback(
             state.config.session_max_age_days,
             state.config.insecure_cookies,
         ));
-    Ok((jar, Redirect::to(&format!("{}/app", state.config.base_url))).into_response())
+    Ok((
+        jar,
+        Redirect::to(&crate::state::absolute(&state.config.base_url, "/app")),
+    )
+        .into_response())
 }
 
 /// `GET /auth/logout`: the session is the cookie, so clearing it is the

@@ -13,8 +13,8 @@ use crate::state::AppState;
 
 /// `GET /`: the landing page.
 pub async fn page(State(state): State<AppState>) -> Html<String> {
-    let agents_url = format!("{}/agents", state.config.base_url);
-    let app_url = format!("{}/app", state.config.base_url);
+    let agents_url = crate::state::absolute(&state.config.base_url, "/agents");
+    let app_url = crate::state::absolute(&state.config.base_url, "/app");
 
     let body = html! {
         (PreEscaped(r#"<!DOCTYPE html>"#))

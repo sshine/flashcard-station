@@ -66,7 +66,11 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
         }
         .into_response();
     }
-    Redirect::to(&format!("{}/auth/login", state.config.base_url)).into_response()
+    Redirect::to(&crate::state::absolute(
+        &state.config.base_url,
+        "/auth/login",
+    ))
+    .into_response()
 }
 
 /// Reads the cookie jar the plain way: splitting the header is all a session

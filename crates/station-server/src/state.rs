@@ -50,3 +50,16 @@ pub struct Oidc {
     /// A confidential client's secret; a public client (PKCE only) has none.
     pub client_secret: Option<String>,
 }
+
+/// A public URL under the service's name.
+///
+/// A `Url`'s Display writes the root slash, so `format!("{base}/auth/login")`
+/// doubles it; going through `set_path` is what keeps every redirect, link
+/// and quoted URL in this service single-slashed.
+pub fn absolute(base: &Url, path: &str) -> String {
+    let mut url = base.clone();
+    url.set_path(path);
+    url.set_query(None);
+    url.set_fragment(None);
+    url.to_string()
+}
