@@ -1,0 +1,163 @@
+# The application workload and nothing else: a Deployment and a Service. The
+# database and the route are the cluster's business and are declared beside
+# this release rather than by it.
+
+image:
+  repository: git.shine.town/sshine/flashcard-station
+  # Empty means the chart's appVersion. A cluster tracking a mutable tag sets
+  # it here and leaves something watching the registry to roll the Deployment.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# There is no replicaCount. The service is stateless, but a paste spends real
+# tokens in the LLM gateway, and two pods behind one user double-pastes.
+
+# Where the service answers, and where the probes do. Two ports on purpose: a
+# readiness check that queries the database is not something to route from the
+# internet.
+service:
+  port: 80
+  httpPort: 8080
+  healthPort: 9090
+  annotations: {}
+
+# The public name: what the agent pages link with, and what the OIDC
+# redirect is built on.
+publicBaseUrl: https://chinese.shine.town
+
+# Secret holding the connection string. CNPG writes a ready-made `uri` into
+# <cluster>-app, which is why this is one key rather than a host, a user and
+# a password assembled somewhere: the image has no shell to assemble it in.
+postgres:
+  existingSecret: ""
+  existingSecretKey: uri
+
+# The LLM the paste pipeline talks to, through the OpenCode Go gateway.
+llm:
+  model: deepseek-v4.1-flash-1070
+  # Secret holding the gateway key, under `apiKeyKey`.
+  existingSecret: ""
+  apiKeyKey: api-key
+
+# Secret holding 32 bytes of anything: the session-cookie signing key. The
+# same secret in every replica, or a login dies with the pod that minted it.
+sessionKey:
+  existingSecret: ""
+
+# The OIDC provider the app sits behind. The agent pages and the front page
+# stay public; everything under /api and /app asks for this.
+oidc:
+  issuer: https://zitadel.shine.town
+  clientId: flashcard-station
+  # A confidential client's secret, under key `client-secret`. A public
+  # client (PKCE, no secret) leaves this empty.
+  clientSecret:
+    existingSecret: ""
+
+training:
+  # FSRS's requested retention: the odds of recall a card is scheduled to
+  # still have when it comes back.
+  desiredRetention: 0.9
+  # New cards a session introduces alongside the due ones, and the due pile
+  # it draws.
+  maxNewCards: 10
+  maxDueCards: 200
+
+# How much of the project the agent-tutor page quotes.
+tutor:
+  sentences: 40
+  words: 120
+
+logLevel: "station_server=info,station_pipeline=info,tower_http=warn"
+
+# Anything else the binary accepts, for a flag this chart has not grown a
+# value for yet.
+extraArgs: []
+env: []
+envFrom: []
+
+# Applied before the pod serves, as the same image in a different mode. One
+# replica, so nothing races, and a failed migration leaves the previous pod
+# serving rather than putting a half-migrated schema behind the Service.
+migrations:
+  enabled: true
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 128Mi
+  # No CPU limit and a loose memory ceiling: a paste holds its JSON in memory
+  # and a movie's subtitles are the biggest thing this ever parses.
+  limits:
+    memory: 512Mi
+
+# Liveness touches nothing, so a database failover is a pause rather than a
+# crash loop. Readiness checks the pool, so a pod that cannot serve leaves
+# the Service.
+livenessProbe:
+  httpGet:
+    path: /healthz
+    port: health
+  periodSeconds: 30
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /readyz
+    port: health
+  initialDelaySeconds: 2
+  periodSeconds: 10
+  failureThreshold: 3
+
+terminationGracePeriodSeconds: 30
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# Nothing here reads the Kubernetes API.
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+automountServiceAccountToken: false
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+
+commonLabels: {}
+deploymentAnnotations: {}
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+revisionHistoryLimit: 10
+
+extraVolumes: []
+extraVolumeMounts: []
+extraContainers: []
+initContainers: []

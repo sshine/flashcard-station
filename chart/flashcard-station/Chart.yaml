@@ -1,0 +1,22 @@
+apiVersion: v2
+name: flashcard-station
+description: chinese.shine.town — paste Chinese, slice it into words, train the words
+type: application
+
+# The chart version and the binary move together here, because appVersion is
+# the default for image.tag and so has to name a tag the release actually
+# publishes. Publishing is a git tag of the same version.
+version: 0.1.0
+appVersion: "0.1.0"
+
+home: https://chinese.shine.town
+sources:
+  - https://git.shine.town/sshine/flashcard-station
+
+keywords:
+  - chinese
+  - flashcards
+  - spaced-repetition
+
+maintainers:
+  - name: sshine

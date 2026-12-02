@@ -1,0 +1,177 @@
+{{- $fullName := include "station.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "station.labels" . | nindent 4 }}
+  {{- with .Values.deploymentAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  # One replica: one user, and a paste spends gateway tokens.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      {{- include "station.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "station.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.serviceAccount.create }}
+      serviceAccountName: {{ include "station.serviceAccountName" . }}
+      {{- end }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if or .Values.migrations.enabled .Values.initContainers }}
+      initContainers:
+        {{- if .Values.migrations.enabled }}
+        - name: migrate
+          image: {{ include "station.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The binary named outright rather than left to an entrypoint, which
+          # is what lets one image migrate and serve without a script deciding
+          # between them.
+          command:
+            - /bin/station-server
+          args:
+            - migrate
+          env:
+            {{- include "station.databaseEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+        {{- end }}
+        {{- with .Values.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: flashcard-station
+          image: {{ include "station.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /bin/station-server
+          args:
+            - serve
+            - --bind=0.0.0.0:{{ .Values.service.httpPort }}
+            - --health-bind=0.0.0.0:{{ .Values.service.healthPort }}
+            - --base-url={{ .Values.publicBaseUrl }}
+            - --llm-model={{ .Values.llm.model }}
+            - --desired-retention={{ .Values.training.desiredRetention }}
+            - --max-new-cards={{ int64 .Values.training.maxNewCards }}
+            - --max-due-cards={{ int64 .Values.training.maxDueCards }}
+            - --tutor-sentences={{ int64 .Values.tutor.sentences }}
+            - --tutor-words={{ int64 .Values.tutor.words }}
+            - --oidc-issuer={{ .Values.oidc.issuer }}
+            - --oidc-client-id={{ .Values.oidc.clientId }}
+            # The session-cookie key, mounted below: a login should not die
+            # with the pod that minted it.
+            - --session-key-file=/run/session-key/key
+            {{- if .Values.oidc.clientSecret.existingSecret }}
+            - --oidc-client-secret-file=/run/oidc-secret/client-secret
+            {{- end }}
+            {{- range .Values.extraArgs }}
+            - {{ . }}
+            {{- end }}
+          env:
+            {{- include "station.databaseEnv" . | nindent 12 }}
+            {{- include "station.llmEnv" . | nindent 12 }}
+            - name: STATION_LOG
+              value: {{ .Values.logLevel | quote }}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+              protocol: TCP
+            - name: health
+              containerPort: {{ .Values.service.healthPort }}
+              protocol: TCP
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: session-key
+              mountPath: /run/session-key
+              readOnly: true
+            {{- if .Values.oidc.clientSecret.existingSecret }}
+            - name: oidc-secret
+              mountPath: /run/oidc-secret
+              readOnly: true
+            {{- end }}
+            # The read-only root filesystem needs one writable path: the
+            # pipeline's batches stage nowhere, but reqwest wants a tmp.
+            - name: tmp
+              mountPath: /tmp
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- with .Values.extraContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      volumes:
+        - name: session-key
+          secret:
+            secretName: {{ required "sessionKey.existingSecret is required" .Values.sessionKey.existingSecret }}
+            defaultMode: 0400
+        {{- if .Values.oidc.clientSecret.existingSecret }}
+        - name: oidc-secret
+          secret:
+            secretName: {{ .Values.oidc.clientSecret.existingSecret }}
+            defaultMode: 0400
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

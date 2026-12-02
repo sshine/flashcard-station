@@ -1,0 +1,10 @@
+flashcard-station is deployed as {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+The pod migrates its database before serving, so a fresh release is
+behind the Service only once its schema matches its binary.
+
+Point DNS for {{ .Values.publicBaseUrl }} at the gateway and route it to
+the Service on port {{ .Values.service.port }}.
+
+The agent instructions — plain HTML for visiting language models — live at
+{{ .Values.publicBaseUrl }}/agents.
