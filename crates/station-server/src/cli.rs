@@ -172,8 +172,11 @@ pub struct ServeArgs {
 pub struct OidcArgs {
     /// The OIDC provider's issuer, with no trailing slash: its discovery
     /// document is read at startup from `<issuer>/.well-known/...`.
+    ///
+    /// Named `--oidc-issuer` rather than `--issuer`, so a deployment's
+    /// arguments read as what they are.
     #[arg(
-        long,
+        long = "oidc-issuer",
         env = "STATION_OIDC_ISSUER",
         default_value = "https://zitadel.shine.town"
     )]
@@ -181,7 +184,7 @@ pub struct OidcArgs {
 
     /// The client this service is on the provider.
     #[arg(
-        long,
+        long = "oidc-client-id",
         env = "STATION_OIDC_CLIENT_ID",
         default_value = "flashcard-station"
     )]
@@ -189,7 +192,10 @@ pub struct OidcArgs {
 
     /// A file holding the client secret, when the provider wants one. A
     /// public client (PKCE, no secret) leaves this unset.
-    #[arg(long, env = "STATION_OIDC_CLIENT_SECRET_FILE")]
+    #[arg(
+        long = "oidc-client-secret-file",
+        env = "STATION_OIDC_CLIENT_SECRET_FILE"
+    )]
     pub client_secret_file: Option<PathBuf>,
 }
 
