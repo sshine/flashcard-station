@@ -15,6 +15,7 @@ use crate::state::AppState;
 pub async fn page(State(state): State<AppState>) -> Html<String> {
     let agents_url = crate::state::absolute(&state.config.base_url, "/agents");
     let app_url = crate::state::absolute(&state.config.base_url, "/app");
+    let released = release_line();
 
     let body = html! {
         (PreEscaped(r#"<!DOCTYPE html>"#))
@@ -46,11 +47,24 @@ pub async fn page(State(state): State<AppState>) -> Html<String> {
                         a.button href=(app_url) { "Flashcards" }
                         a.button.secondary href="/agents" { "Agent instructions" }
                     }
+                    p.release { (released) }
                 }
             }
         }
     };
     Html(body.into_string())
+}
+
+/// When this image was released: the git commit's timestamp, embedded at
+/// build time by the flake. A dirty-tree build has none.
+fn release_line() -> String {
+    let epoch = option_env!("STATION_RELEASE_EPOCH")
+        .and_then(|raw| raw.parse::<i64>().ok())
+        .filter(|epoch| *epoch > 1);
+    match epoch.and_then(|epoch| chrono::DateTime::from_timestamp(epoch, 0)) {
+        Some(released) => format!("Released {} UTC", released.format("%Y-%m-%d %H:%M")),
+        None => "Development build".to_owned(),
+    }
 }
 
 const STYLE: &str = "\
@@ -64,4 +78,5 @@ nav { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }\
 .button { display: inline-block; padding: 0.7rem 1.2rem; border-radius: 0.6rem;\
  background: #2563eb; color: white; text-decoration: none; }\
 .button.secondary { background: #6b7280; }\
+.release { font-size: 0.85rem; opacity: 0.7; margin-top: 1.5rem; }\
 .agent { font-size: 0.9rem; opacity: 0.85; }";

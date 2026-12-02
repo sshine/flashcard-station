@@ -34,6 +34,12 @@
 
       version = (lib.importTOML ../Cargo.toml).workspace.package.version;
 
+      # The commit this build is made from, in the same seconds-since-epoch
+      # the git flake reports. It is 1 for a dirty tree, which the server
+      # renders as "Development build" — a release is built from a clean
+      # commit, and that commit's time is the release's.
+      releaseEpoch = inputs.self.lastModified or 1;
+
       # Everything both native builds share.
       common = {
         inherit src version;
@@ -60,6 +66,10 @@
         // {
           pname = "station-server";
           inherit cargoArtifacts;
+          # Compile-time only, so the front page can say when this binary was
+          # released. Deliberately not on buildDepsOnly: a new commit must
+          # rebuild this crate and nothing else.
+          STATION_RELEASE_EPOCH = toString releaseEpoch;
           meta = {
             description = "chinese.shine.town: the PWA, the JSON API, the agent-tutor pages";
             homepage = "https://chinese.shine.town";
