@@ -34,7 +34,9 @@ pub fn mint(key: &[u8; 32], max_age_days: i64) -> String {
 }
 
 /// Tells a minted cookie from an invented one, and an unexpired one from a
-/// stale one.
+/// stale one. The body is `expiry:id`, and a cookie past its expiry is one
+/// the browser should have dropped already; this check does not honor what
+/// a browser or a proxy might have kept.
 pub fn verify(key: &[u8; 32], value: &str) -> bool {
     let Some((body, given)) = value.rsplit_once('.') else {
         return false;
@@ -42,6 +44,15 @@ pub fn verify(key: &[u8; 32], value: &str) -> bool {
     let Some(tag) = unhex(given) else {
         return false;
     };
+    let Some((expiry, _)) = body.split_once(':') else {
+        return false;
+    };
+    let Ok(expiry) = expiry.parse::<i64>() else {
+        return false;
+    };
+    if Utc::now().timestamp() >= expiry {
+        return false;
+    }
     let Ok(mut mac) = <HmacSha256 as Mac>::new_from_slice(key) else {
         return false;
     };
@@ -114,5 +125,12 @@ mod tests {
     #[test]
     fn no_signature_is_no_cookie() {
         assert!(!verify(&[7u8; 32], "1893452400:somebody"));
+    }
+
+    #[test]
+    fn a_stale_cookie_does_not_verify() {
+        let key = [7u8; 32];
+        let stale = mint(&key, -1);
+        assert!(!verify(&key, &stale));
     }
 }
