@@ -21,12 +21,15 @@
 
       craneLib = (inputs.crane.mkLib pkgs).overrideToolchain toolchain;
 
-      # Cargo files plus the committed offline query cache: crane's own
-      # filter drops `.sqlx/`, and the sqlx macros read it at compile time.
-      # The static assets travel with the frontend derivation below.
+      # Cargo files plus everything the sqlx macros read at compile time:
+      # the committed offline query cache and the migration sources. crane's
+      # own filter drops both, and a binary built without the migrations
+      # compiles, starts, and silently migrates nothing.
       src = lib.cleanSourceWith {
         src = ../.;
-        filter = path: type: craneLib.filterCargoSources path type || lib.hasInfix ".sqlx" path;
+        filter =
+          path: type:
+          craneLib.filterCargoSources path type || lib.hasInfix ".sqlx" path || lib.hasSuffix ".sql" path;
       };
 
       version = (lib.importTOML ../Cargo.toml).workspace.package.version;
@@ -171,6 +174,15 @@
                 --check-config
               touch $out
             '';
+
+        # The migrations are embedded at compile time, and a build whose
+        # source filter lost them still compiles and still starts — it just
+        # migrates nothing. The SQL text is what lands in the binary; the
+        # file name is not.
+        migrations-embedded = pkgs.runCommand "migrations-embedded" { } ''
+          grep -q "CREATE TABLE projects" ${station-server}/bin/station-server
+          touch $out
+        '';
 
         # The frontend's one invariant, checked where it is built: the glue
         # that index.html imports exists.
