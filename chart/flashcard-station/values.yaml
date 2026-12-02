@@ -125,6 +125,9 @@ podSecurityContext:
   runAsNonRoot: true
   runAsUser: 65534
   runAsGroup: 65534
+  # Without this the secret volumes mount root-owned, and the process that
+  # runs as nobody cannot read the one file it needs to mint a cookie.
+  fsGroup: 65534
   seccompProfile:
     type: RuntimeDefault
 

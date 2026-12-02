@@ -151,12 +151,14 @@ spec:
         - name: session-key
           secret:
             secretName: {{ required "sessionKey.existingSecret is required" .Values.sessionKey.existingSecret }}
-            defaultMode: 0400
+            # Group-readable: fsGroup hands the files to 65534, and the
+            # process runs as 65534.
+            defaultMode: 0440
         {{- if .Values.oidc.clientSecret.existingSecret }}
         - name: oidc-secret
           secret:
             secretName: {{ .Values.oidc.clientSecret.existingSecret }}
-            defaultMode: 0400
+            defaultMode: 0440
         {{- end }}
         - name: tmp
           emptyDir: {}
