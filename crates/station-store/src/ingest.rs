@@ -69,13 +69,25 @@ pub async fn index_dump(
         .await?;
         counts.sentences += 1;
 
-        for (word_position, hanzi) in sentence.words.iter().enumerate() {
-            distinct.insert(hanzi.as_str());
-            let word_id = match word_ids.get(hanzi.as_str()) {
+        // The slicer is a language model: the prompt asks for the sentence's
+        // own words, but nothing stops it slipping in a related word. A word
+        // its sentence does not contain is not a flashcard for this text, so
+        // it is dropped and the drop is logged.
+        let (kept, dropped) = words_in_sentence(&sentence.text, &sentence.words);
+        if dropped > 0 {
+            tracing::warn!(
+                dropped,
+                sentence = %sentence.text,
+                "the slicer returned words the sentence does not contain; dropped them"
+            );
+        }
+        for (word_position, hanzi) in kept.into_iter().enumerate() {
+            distinct.insert(hanzi);
+            let word_id = match word_ids.get(hanzi) {
                 Some(id) => *id,
                 None => {
                     let id = word_id_for(&mut tx, hanzi, &mut counts).await?;
-                    word_ids.insert(hanzi.clone(), id);
+                    word_ids.insert(hanzi.to_owned(), id);
                     id
                 }
             };
@@ -88,6 +100,22 @@ pub async fn index_dump(
     bind_occurrences(&mut tx, dump_id, project_id, &occurrences).await?;
     tx.commit().await?;
     Ok(IndexedDump { dump_id, counts })
+}
+
+/// One sentence's words that actually occur in it, in the order given, and
+/// how many did not. A true lexeme of a sentence is always a substring of it;
+/// anything else is the model freelancing, which this drops.
+fn words_in_sentence<'a>(text: &str, words: &'a [String]) -> (Vec<&'a str>, usize) {
+    let mut kept = Vec::with_capacity(words.len());
+    let mut dropped = 0;
+    for word in words {
+        if text.contains(word.as_str()) {
+            kept.push(word.as_str());
+        } else {
+            dropped += 1;
+        }
+    }
+    (kept, dropped)
 }
 
 /// One word's dictionary row, creating it if the archive does not have one.
@@ -173,4 +201,33 @@ pub async fn update_word_dictionary(
     .execute(pool)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::words_in_sentence;
+
+    /// The incident this pins: a batch of flashcards marked HSK 6 appeared
+    /// for a story none of those words belong to. The words were real, the
+    /// relation to the text was not, and nothing in the archive had ever
+    /// asked whether a word its sentence claims to contain actually occurs.
+    #[test]
+    fn drops_words_the_sentence_does_not_contain() {
+        let text = "熊奶奶看到青蛙大叔用鲜花架起的花的彩虹。";
+        let words = ["熊奶奶", "青蛙", "盛宴", "其间"]
+            .map(str::to_owned)
+            .to_vec();
+        let (kept, dropped) = words_in_sentence(text, &words);
+        assert_eq!(kept, vec!["熊奶奶", "青蛙"]);
+        assert_eq!(dropped, 2);
+    }
+
+    #[test]
+    fn keeps_every_occurrence_of_a_repeated_word() {
+        let text = "彩虹，彩虹，彩虹。";
+        let words = ["彩虹", "彩虹", "彩虹"].map(str::to_owned).to_vec();
+        let (kept, dropped) = words_in_sentence(text, &words);
+        assert_eq!(kept.len(), 3);
+        assert_eq!(dropped, 0);
+    }
 }

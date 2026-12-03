@@ -19,6 +19,9 @@ or a Chinese sentence break gives you.
 dictionary splits continuous characters, joining characters that form one \
 word (我今天很开心 → 我 / 今天 / 很 / 开心). Punctuation is never part of a \
 word. Latin text and numbers inside a sentence are left out of the word list.
+- Every word you list must appear in its sentence, exactly as written. Never \
+add a related, synonymous, or same-level word the sentence does not contain: \
+the flashcards train this text, not its subject field.
 - Reply with JSON in exactly this shape, and nothing else:
   {\"contains_chinese\": true, \"sentences\": [{\"text\": \"<the sentence>\", \
 \"words\": [\"<word>\", ...]}]}
