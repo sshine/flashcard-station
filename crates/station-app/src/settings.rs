@@ -13,6 +13,16 @@ pub struct Settings {
     /// falls back to the most recently fed project instead.
     #[serde(default)]
     pub default_project_id: Option<String>,
+    /// How many cards one training set holds.
+    #[serde(default = "default_session_size")]
+    pub session_size: i64,
+}
+
+/// The set sizes the settings screen offers; 20 is the default.
+pub const SESSION_SIZES: [i64; 8] = [5, 10, 15, 20, 25, 30, 40, 50];
+
+fn default_session_size() -> i64 {
+    20
 }
 
 const KEY: &str = "flashcard-station:settings";
@@ -44,6 +54,7 @@ impl Default for Settings {
             show_pinyin: true,
             show_definition: true,
             default_project_id: None,
+            session_size: default_session_size(),
         }
     }
 }

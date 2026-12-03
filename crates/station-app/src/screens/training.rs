@@ -33,26 +33,44 @@ pub fn Training(
     let (advancing, set_advancing) = signal(false);
     let (loaded, set_loaded) = signal(false);
     let (reviewed, set_reviewed) = signal(0usize);
+    // This set's answers, one counter per rating: Again, Hard, Good, Easy.
+    let (tallies, set_tallies) = signal([0usize; 4]);
     let (error, set_error) = signal(String::new());
 
-    // A component body runs once; a plain spawn is all "fetch on mount" is.
-    {
+    // One set, loaded on mount and again by "Keep going!". The size comes
+    // from the settings screen; the server fills it due cards first.
+    let load = {
         let project_id = project.id.clone();
-        leptos::task::spawn_local(async move {
-            match api::get::<Queue>(&format!("/api/projects/{project_id}/queue")).await {
-                Ok(queue) => {
-                    // Due cards first, then today's new words: a session
-                    // settles its debts before it introduces anything.
-                    let mut session = queue.due;
-                    session.extend(queue.new);
-                    set_cards.set(session);
-                    set_stats.set(queue.stats);
-                    set_loaded.set(true);
+        Callback::new(move |_: ()| {
+            let project_id = project_id.clone();
+            let size = settings.get_untracked().session_size;
+            set_loaded.set(false);
+            set_error.set(String::new());
+            set_position.set(0);
+            set_flipped.set(false);
+            set_advancing.set(false);
+            set_reviewed.set(0);
+            set_tallies.set([0; 4]);
+            leptos::task::spawn_local(async move {
+                match api::get::<Queue>(&format!("/api/projects/{project_id}/queue?size={size}"))
+                    .await
+                {
+                    Ok(queue) => {
+                        // Due cards first, then the new words that fill the
+                        // set: a session settles its debts before it
+                        // introduces anything.
+                        let mut session = queue.due;
+                        session.extend(queue.new);
+                        set_cards.set(session);
+                        set_stats.set(queue.stats);
+                        set_loaded.set(true);
+                    }
+                    Err(err) => set_error.set(err),
                 }
-                Err(err) => set_error.set(err),
-            }
-        });
-    }
+            });
+        })
+    };
+    load.run(());
 
     // The settings screen may change these mid-session; a back-and-forth
     // repains the card that is on the table.
@@ -93,6 +111,13 @@ pub fn Training(
             // land yet: its words must not appear mid-flip.
             let was_flipped = flipped.get_untracked();
             let flip_started = js_sys::Date::now();
+            // Which tally this answer lands in; the summary draws it.
+            let tally = match rating {
+                "again" => 0,
+                "hard" => 1,
+                "good" => 2,
+                _ => 3,
+            };
             set_advancing.set(true);
             if was_flipped {
                 set_flipped.set(false);
@@ -115,6 +140,7 @@ pub fn Training(
                         }
                         set_position.update(|position| *position += 1);
                         set_reviewed.update(|reviewed| *reviewed += 1);
+                        set_tallies.update(|tallies| tallies[tally] += 1);
                         set_advancing.set(false);
                     }
                     Err(err) => {
@@ -143,6 +169,7 @@ pub fn Training(
             // Children closures own what they capture; this clone is taken
             // per render so the render closure itself keeps nothing moved.
             let title_name = project_name.clone();
+            let keep_going = load;
             return view! {
                 <div class="screen">
                     <Header title="Training" set_screen />
@@ -154,23 +181,78 @@ pub fn Training(
                             <Content>
                                 <p>
                                     {move || {
-                                        if reviewed == 0 { "Nothing was due. Paste something new.".to_owned() }
-                                        else { format!("Reviewed {reviewed} cards. 到明天见！") }
+                                        if reviewed == 0 {
+                                            "No incoming words.".to_owned()
+                                        } else {
+                                            format!("Reviewed {reviewed} cards. 到明天见！")
+                                        }
                                     }}
                                 </p>
+                                // This set's answers, in the buttons' own
+                                // colours: the shape of the session at a
+                                // glance.
+                                {move || {
+                                    let counts = tallies.get();
+                                    if reviewed == 0 {
+                                        return None;
+                                    }
+                                    let max = counts.iter().copied().max().unwrap_or(0).max(1);
+                                    let rows = [
+                                        ("again", "Again"),
+                                        ("hard", "Hard"),
+                                        ("good", "Good"),
+                                        ("easy", "Easy"),
+                                    ]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(index, (class, label))| {
+                                        view! {
+                                            <div class="histogram-row">
+                                                <span class="histogram-label">{label}</span>
+                                                <span class="histogram-track">
+                                                    <span
+                                                        class=format!("histogram-fill {class}")
+                                                        style=format!(
+                                                            "width: {}%",
+                                                            counts[index] * 100 / max,
+                                                        )
+                                                    ></span>
+                                                </span>
+                                                <span class="histogram-count">{counts[index]}</span>
+                                            </div>
+                                        }
+                                    })
+                                    .collect::<Vec<_>>();
+                                    Some(view! { <div class="histogram">{rows}</div> })
+                                }}
                                 <p class="hint">
                                     {move || {
                                         let numbers = stats.get();
                                         format!(
-                                            "{} words in the project, {} trained, {} still due.",
+                                            "{} words in the project, {} trained, {} still incoming.",
                                             numbers.words, numbers.reviews, numbers.due
                                         )
                                     }}
                                 </p>
                             </Content>
                             <Footer>
-                                <button class="primary" on:click=move |_| set_screen.set(Screen::Home)>
-                                    "Done"
+                                {move || {
+                                    (reviewed > 0).then(|| {
+                                        view! {
+                                            <button
+                                                class="primary"
+                                                on:click=move |_| keep_going.run(())
+                                            >
+                                                "Keep going!"
+                                            </button>
+                                        }
+                                    })
+                                }}
+                                <button on:click=move |_| set_screen.set(Screen::Paste)>
+                                    "Paste something new"
+                                </button>
+                                <button on:click=move |_| set_screen.set(Screen::Home)>
+                                    "Back"
                                 </button>
                             </Footer>
                         </Card>

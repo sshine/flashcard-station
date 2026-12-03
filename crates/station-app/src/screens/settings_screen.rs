@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use crate::api::{self, Project};
 use crate::app::Screen;
 use crate::screens::Header;
-use crate::settings::Settings;
+use crate::settings::{SESSION_SIZES, Settings};
 
 /// The settings.
 #[component]
@@ -132,6 +132,29 @@ pub fn SettingsScreen(
                             on:change=toggle_definition
                         />
                         " Show definition"
+                    </label>
+                    <label>
+                        "Cards per set "
+                        <select on:change=move |event| {
+                            let size = event_target_value(&event).parse::<i64>().unwrap_or(20);
+                            set_settings.update(|value| value.session_size = size);
+                            settings.get_untracked().save();
+                        }>
+                            {SESSION_SIZES
+                                .iter()
+                                .map(|size| {
+                                    let size = *size;
+                                    view! {
+                                        <option
+                                            value=size.to_string()
+                                            selected=move || settings.get().session_size == size
+                                        >
+                                            {size.to_string()}
+                                        </option>
+                                    }
+                                })
+                                .collect::<Vec<_>>()}
+                        </select>
                     </label>
                 </div>
 
