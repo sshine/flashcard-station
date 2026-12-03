@@ -56,8 +56,8 @@ pub async fn page(State(state): State<AppState>) -> Html<String> {
                         "."
                     }
                     nav {
-                        a.button href=(app_url) { "Paste text" }
-                        a.button href=(app_url) { "Flashcards" }
+                        a.button href=(format!("{app_url}#paste")) { "Paste text" }
+                        a.button href=(format!("{app_url}#projects")) { "Flashcards" }
                         a.button.secondary href="/agents" { "Agent instructions" }
                     }
                     p.release { (released) }

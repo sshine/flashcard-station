@@ -50,41 +50,23 @@ pub struct ReviewOutcome {
     pub was_new: bool,
 }
 
-/// What the archive counts, as the ingest report quotes them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
-pub struct IngestCounts {
-    pub sentences: u64,
-    pub occurrences: u64,
-    pub distinct_words: u64,
-    pub new_words: u64,
-}
-
-/// What one paste did, as the chat screen tells it.
-#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
-pub struct IngestReport {
-    pub counts: IngestCounts,
-    pub enriched: u64,
-    pub stats: Stats,
-    pub note: String,
-}
-
-/// One phase passing in the stream, in the pipeline's own words.
+/// What one paste did, as the chat screen tells it — the job row's own
+/// counts, read through `Job` now that a paste is queued rather than answered
+/// inline.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
-#[serde(tag = "phase", rename_all = "snake_case")]
-pub enum PhaseEvent {
-    Slicing,
-    Indexed { counts: IngestCounts },
-    Enriched { looked_up: u64 },
-    Done { report: IngestReport },
-}
-
-/// What the stream sends: a phase, or the failure that stopped it — untagged,
-/// because that is how the server writes them onto one wire.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
-#[serde(untagged)]
-pub enum StreamItem {
-    Phase(PhaseEvent),
-    Failed { message: String },
+pub struct Job {
+    pub id: String,
+    pub project_id: String,
+    /// queued | running | done | failed | cancelled
+    pub status: String,
+    /// queued | slicing | indexed | enriching | done
+    pub phase: String,
+    pub sentences: Option<i32>,
+    pub words: Option<i32>,
+    pub new_words: Option<i32>,
+    pub enriched: i64,
+    pub note: Option<String>,
+    pub error: Option<String>,
 }
 
 /// A `GET`, answered as one value.
@@ -173,76 +155,18 @@ pub async fn delete(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A `POST` whose answer is a stream of events, each handed to `on_event`
-/// as it arrives.
-///
-/// The server sends SSE, but `EventSource` cannot POST, so this reads the
-/// response body by hand and splits the frames — the same bytes, a braver
-/// reader.
-pub async fn post_streaming<F>(path: &str, body: &str, on_event: F) -> Result<(), String>
-where
-    F: Fn(StreamItem),
-{
+/// A `POST` with no answer to read, for the buttons that only change state.
+pub async fn post_empty(path: &str) -> Result<(), String> {
     let window = window()?;
     let init = web_sys::RequestInit::new();
     init.set_method("POST");
-    init.set_body(&JsValue::from_str(body));
     let request = web_sys::Request::new_with_str_and_init(path, &init).map_err(js_error)?;
-    request
-        .headers()
-        .set("content-type", "application/json")
-        .map_err(js_error)?;
     let response = JsFuture::from(window.fetch_with_request(&request))
         .await
         .map_err(js_error)?;
     let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
     if !response.ok() {
         return Err(status_message(&response));
-    }
-
-    let body = response
-        .body()
-        .ok_or_else(|| "no body to read".to_owned())?;
-    let reader = body.get_reader();
-    let reader = reader
-        .dyn_into::<web_sys::ReadableStreamDefaultReader>()
-        .map_err(|reader| js_error(reader.into()))?;
-    let decoder = web_sys::TextDecoder::new().map_err(js_error)?;
-
-    let mut buffer = String::new();
-    loop {
-        let chunk = match JsFuture::from(reader.read()).await {
-            Ok(chunk) => chunk,
-            Err(err) => return Err(js_error(err)),
-        };
-        let done = js_sys::Reflect::get(&chunk, &JsValue::from_str("done"))
-            .map(|value| value.as_bool().unwrap_or_default())
-            .map_err(js_error)?;
-        if done {
-            break;
-        }
-        let value = js_sys::Reflect::get(&chunk, &JsValue::from_str("value"))
-            .map_err(js_error)?
-            .dyn_into::<js_sys::Uint8Array>()
-            .map_err(js_error)?;
-        let decoded = decoder
-            .decode_with_u8_array(&value.to_vec())
-            .map_err(js_error)?;
-        buffer.push_str(&decoded);
-
-        // Frames are blank-line separated; each carries one `data:` line.
-        while let Some(position) = buffer.find("\n\n") {
-            let frame = buffer[..position].to_owned();
-            buffer = buffer[position + 2..].to_owned();
-            for line in frame.lines() {
-                if let Some(Ok(item)) = line
-                    .strip_prefix("data:")
-                    .map(serde_json::from_str::<StreamItem>)
-                {
-                    on_event(item);
-                }
-            }
-        }
     }
     Ok(())
 }

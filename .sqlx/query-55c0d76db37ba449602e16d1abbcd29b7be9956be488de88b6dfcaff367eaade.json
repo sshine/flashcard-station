@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingest_jobs\n           SET status = 'failed', error = $2, updated_at = now()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "55c0d76db37ba449602e16d1abbcd29b7be9956be488de88b6dfcaff367eaade"
+}

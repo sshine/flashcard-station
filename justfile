@@ -32,8 +32,9 @@ test:
     cargo test --workspace --exclude station-app --all-features
 
 # The e2e server Playwright starts: a throwaway database, a fixture session
-# key the tests mint their cookie with, the built frontend, and plain HTTP so
-# the browser may hold the cookie. Not part of `just test` or `just ci`.
+# key the tests mint their cookie with, the built frontend, plain HTTP so the
+# browser may hold the cookie, and a mock gateway instead of the LLM — the
+# suite is repeatable and needs no key.
 serve-e2e:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -46,9 +47,14 @@ serve-e2e:
     # committed; the file is in .gitignore.
     printf '0123456789abcdef0123456789abcdef' > .e2e/session-key
     static=$(nix build .#frontend --no-link --print-out-paths)
+    MOCK_DELAY_MS=5000 MOCK_BIND=127.0.0.1:8090 \
+        cargo run -q -p station-server --example mock-gateway &
+    mock=$!
+    trap 'kill $mock 2>/dev/null' EXIT INT TERM
     STATION_DATABASE_URL=postgres://station:station@127.0.0.1:5433/station_e2e \
     OPENCODE_API_KEY=e2e-fixture \
-        exec cargo run -p station-server -- serve \
+    OPENCODE_GO_BASE_URL=http://127.0.0.1:8090 \
+        cargo run -p station-server -- serve \
           --bind 127.0.0.1:8081 \
           --health-bind 127.0.0.1:8082 \
           --base-url http://127.0.0.1:8081 \
@@ -63,6 +69,13 @@ serve-e2e:
 # itself; the same store browser runs here and in CI.
 e2e *args:
     playwright test -c e2e/playwright.config.ts {{args}}
+
+# The same browser tests against the live site, with the real gateway: a
+# session key from the cluster mints the cookie, and a throwaway project is
+# created and deleted around each test. Needs LIVE_SESSION_KEY_B64 and
+# LIVE_BASE_URL (defaults to https://chinese.shine.town).
+live-e2e *args:
+    playwright test -c e2e/playwright.live.config.ts {{args}}
 
 # Put the OpenCode Go key into the keyring, for `just live-test`
 seed-llm-token:

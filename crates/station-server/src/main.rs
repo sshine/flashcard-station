@@ -11,6 +11,7 @@ mod cli;
 mod error;
 mod frontpage;
 mod health;
+mod jobs;
 mod oidc;
 mod session;
 mod state;
@@ -140,7 +141,8 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
         },
     };
 
-    tokio::spawn(health::serve(args.health_bind, pool));
+    tokio::spawn(health::serve(args.health_bind, pool.clone()));
+    jobs::spawn(pool, state.llm.clone());
 
     let listener = tokio::net::TcpListener::bind(args.bind).await?;
     tracing::info!("serving on {} (public: {base_url})", args.bind);

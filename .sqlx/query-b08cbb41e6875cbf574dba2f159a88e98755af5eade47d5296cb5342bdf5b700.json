@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ingest_jobs (project_id, text)\n           VALUES ($1, $2)\n           RETURNING id, project_id, status, phase, sentences, words, new_words,\n                     enriched, note, error",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "phase",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "phase"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sentences",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "sentences"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "words",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "words"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "new_words",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "new_words"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "enriched",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "enriched"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b08cbb41e6875cbf574dba2f159a88e98755af5eade47d5296cb5342bdf5b700"
+}

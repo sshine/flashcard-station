@@ -11,6 +11,7 @@
 
 mod error;
 mod ingest;
+mod jobs;
 mod model;
 mod projects;
 mod training;
@@ -20,6 +21,10 @@ pub use error::StoreError;
 pub use ingest::{
     IndexedDump, SlicedDump, SlicedSentence, index_dump, update_word_dictionary,
     words_without_dictionary,
+};
+pub use jobs::{
+    Job, active_job, cancel, cancel_requested, cancelled, claim, enqueue, enriched, failed,
+    finished, indexed, job, recover,
 };
 pub use model::{Card, Dump, IngestCounts, Project, Review, Sentence, Word, WordWithCard};
 pub use projects::{

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingest_jobs\n           SET cancel_requested = true, updated_at = now(),\n               status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE status END\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3680699f56cf1e304919151fd18c0744968fbef1674d4268647217497075c02"
+}

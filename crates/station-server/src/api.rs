@@ -1,23 +1,16 @@
 //! The JSON API: projects, the training queue, a review, and the paste that
-//! runs the pipeline.
+//! queues a pipeline run.
 //!
 //! Everything here sits behind the session guard; the agent pages and the
 //! front page are what the public sees.
 
-use std::convert::Infallible;
-
 use axum::{
     Json, Router,
     extract::{Path, State},
-    response::sse::{Event, KeepAlive, Sse},
     routing::get,
 };
 use chrono::Utc;
-use futures_core::stream::Stream;
 use serde::Deserialize;
-use tokio::sync::mpsc;
-use tokio_stream::StreamExt;
-use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
 use crate::{error::ApiError, state::AppState};
@@ -33,7 +26,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/projects/{id}/queue", get(queue))
         .route("/projects/{id}/ingest", axum::routing::post(ingest))
+        .route("/projects/{id}/jobs/active", get(active_job))
         .route("/projects/{id}/review", axum::routing::post(review))
+        .route("/jobs/{id}", get(get_job))
+        .route("/jobs/{id}/cancel", axum::routing::post(cancel_job))
 }
 
 async fn list_projects(
@@ -113,74 +109,56 @@ struct IngestRequest {
     text: String,
 }
 
-/// What the stream sends: the pipeline's phases, or the failure that stopped
-/// it. `untagged`, so a phase serializes exactly as the pipeline defines it
-/// and a failure reads the same way.
-#[derive(Debug, serde::Serialize)]
-#[serde(untagged)]
-enum StreamItem {
-    Phase(station_pipeline::PhaseEvent),
-    Failed { message: String },
-}
-
-/// `POST /api/projects/{id}/ingest`: the paste, answered as the pipeline's
-/// progress, one server-sent event per phase.
+/// `POST /api/projects/{id}/ingest`: the paste, queued and answered at once.
 ///
-/// The pipeline runs on whatever this connection leaves behind — a closed
-/// tab does not un-index a dump.
+/// The job outlives this request: the worker picks it up, the row carries the
+/// progress, and a screen that leaves and comes back rejoins the same row
+/// instead of pasting again.
 async fn ingest(
     State(state): State<AppState>,
     Path(project_id): Path<Uuid>,
     Json(request): Json<IngestRequest>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
+) -> Result<(axum::http::StatusCode, Json<station_store::Job>), ApiError> {
     if request.text.chars().count() > station_pipeline::MAX_PASTE_CHARS {
         return Err(ApiError::bad_request(format!(
             "the paste is longer than {} characters; feed it in parts",
             station_pipeline::MAX_PASTE_CHARS
         )));
     }
+    let job = station_store::enqueue(&state.pool, project_id, &request.text).await?;
+    Ok((axum::http::StatusCode::ACCEPTED, Json(job)))
+}
 
-    let (items, item_rx) = mpsc::channel::<StreamItem>(16);
+/// `GET /api/jobs/{id}`: what the paste screen polls.
+async fn get_job(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<station_store::Job>, ApiError> {
+    station_store::job(&state.pool, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("no such job"))
+}
 
-    let pool = state.pool.clone();
-    let llm = state.llm.clone();
-    let text = request.text;
-    tokio::spawn(async move {
-        let (phases, mut phase_rx) = mpsc::channel::<station_pipeline::PhaseEvent>(16);
+/// `POST /api/jobs/{id}/cancel`: the screen's cancel button. Idempotent; the
+/// worker notices within half a second and drops the work in flight.
+async fn cancel_job(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    station_store::cancel(&state.pool, id).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
 
-        // The phases drain while the pipeline runs; both see this block's
-        // own copies, so nothing borrows across a spawn.
-        let items_for_error = items.clone();
-        let forward = tokio::spawn(async move {
-            while let Some(phase) = phase_rx.recv().await {
-                if items.send(StreamItem::Phase(phase)).await.is_err() {
-                    // The listener is gone; the pipeline still finishes, and
-                    // the archive still fills.
-                    break;
-                }
-            }
-        });
-
-        let outcome = station_pipeline::ingest(&llm, &pool, project_id, &text, phases).await;
-        if let Err(err) = outcome {
-            let _ = items_for_error
-                .send(StreamItem::Failed {
-                    message: err.to_string(),
-                })
-                .await;
-        }
-        // The pipeline has dropped its sender, so the forwarder ends now.
-        let _ = forward.await;
-    });
-
-    let stream = ReceiverStream::new(item_rx).map(|item| {
-        Ok(Event::default()
-            .json_data(item)
-            // StreamItem is always Serialize; the map closure cannot fail.
-            .unwrap_or_else(|_| Event::default().data("{\"phase\":\"failed\"}")))
-    });
-
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+/// `GET /api/projects/{id}/jobs/active`: the job a reloaded screen rejoins,
+/// when the project still has one in flight.
+async fn active_job(
+    State(state): State<AppState>,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Option<station_store::Job>>, ApiError> {
+    Ok(Json(
+        station_store::active_job(&state.pool, project_id).await?,
+    ))
 }
 
 #[derive(Debug, Deserialize)]
