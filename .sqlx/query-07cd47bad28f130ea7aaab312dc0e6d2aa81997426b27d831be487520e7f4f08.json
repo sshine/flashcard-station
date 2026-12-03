@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO ingest_jobs (project_id, text)\n           VALUES ($1, $2)\n           RETURNING id, project_id, status, phase, sentences, words, new_words,\n                     enriched, note, error",
+  "query": "INSERT INTO ingest_jobs (project_id, text)\n           VALUES ($1, $2)\n           RETURNING id, project_id, status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at",
   "describe": {
     "columns": [
       {
@@ -112,6 +112,17 @@
             "name": "error"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -130,8 +141,9 @@
       true,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "b08cbb41e6875cbf574dba2f159a88e98755af5eade47d5296cb5342bdf5b700"
+  "hash": "07cd47bad28f130ea7aaab312dc0e6d2aa81997426b27d831be487520e7f4f08"
 }

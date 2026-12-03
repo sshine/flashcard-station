@@ -209,6 +209,27 @@ button.primary .glyph {
   font-weight: 500;
 }
 
+/* The project's recent loads, under the paste area. */
+.paste .history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--muted);
+}
+
+.paste .history li {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.paste .history .when {
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
 /* --- project picker ---------------------------------------------------- */
 
 .picker {

@@ -14,6 +14,10 @@ use crate::timer::sleep_ms;
 /// this screen rejoins the paste instead of losing it.
 const JOB_KEY: &str = "flashcard-station:job";
 
+/// The key the chosen project is remembered under: the dropdown should come
+/// back the way it was left, not jump to the most recently fed project.
+const PROJECT_KEY: &str = "flashcard-station:project";
+
 /// One line the chat log shows: a phase passing, or the report at the end.
 #[derive(Clone, Debug, PartialEq)]
 enum LogLine {
@@ -28,6 +32,9 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     let (selected, set_selected) = signal(String::new());
     let (text, set_text) = signal(String::new());
     let (job, set_job) = signal(Option::<Job>::None);
+    // The project's recent loads: a finished paste lives here, not in the
+    // active slot, so returning to the screen starts clean.
+    let (history, set_history) = signal(Vec::<Job>::new());
     let (error, set_error) = signal(String::new());
     // Seconds on the wait, and the verb it is saying.
     let (elapsed, set_elapsed) = signal(0u64);
@@ -45,21 +52,41 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     leptos::task::spawn_local(async move {
         match api::get::<Vec<Project>>("/api/projects").await {
             Ok(list) => {
-                // The default the settings screen named, and failing that
-                // the most recently fed project, which is what a fresh
-                // paste almost always belongs to.
+                // The project last chosen here, then the settings default,
+                // then the most recently fed one.
+                let remembered = remembered_project();
                 let default_id = settings.get_untracked().default_project_id;
-                let pick = list
-                    .iter()
-                    .find(|project| Some(&project.id) == default_id.as_ref())
+                let pick = remembered
+                    .as_ref()
+                    .and_then(|id| list.iter().find(|project| &project.id == id))
+                    .or_else(|| {
+                        default_id
+                            .as_ref()
+                            .and_then(|id| list.iter().find(|project| &project.id == id))
+                    })
                     .or_else(|| list.first());
                 if let Some(first) = pick {
                     set_selected.set(first.id.clone());
+                    remember_project(&first.id);
                 }
                 set_projects.set(list);
             }
             Err(err) => set_error.set(err),
         }
+    });
+
+    // The history follows the chosen project.
+    Effect::new(move |_| {
+        let project = selected.get();
+        if project.is_empty() {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            match api::get::<Vec<Job>>(&format!("/api/projects/{project}/jobs")).await {
+                Ok(list) => set_history.set(list),
+                Err(err) => set_error.set(err),
+            }
+        });
     });
 
     // Follow a job by id: poll its row, tick the timer, rotate the verbs.
@@ -79,8 +106,15 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                     Ok(current) => {
                         let terminal =
                             matches!(current.status.as_str(), "done" | "failed" | "cancelled");
+                        let project = current.project_id.clone();
                         set_job.set(Some(current));
                         if terminal {
+                            // The finished load moves to the history list.
+                            if let Ok(list) =
+                                api::get::<Vec<Job>>(&format!("/api/projects/{project}/jobs")).await
+                            {
+                                set_history.set(list);
+                            }
                             break;
                         }
                     }
@@ -102,19 +136,16 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
         });
     };
 
-    // Rejoin the last job: a reload or a return to this screen finds the row
-    // the server has been working on all along.
+    // Rejoin only work that is still in flight; a finished load belongs to
+    // the history, and returning to the screen starts clean.
     leptos::task::spawn_local(async move {
         if let Some(id) = remembered() {
             match api::get::<Job>(&format!("/api/jobs/{id}")).await {
-                Ok(current) => {
-                    let in_flight = matches!(current.status.as_str(), "queued" | "running");
+                Ok(current) if matches!(current.status.as_str(), "queued" | "running") => {
                     set_job.set(Some(current));
-                    if in_flight {
-                        follow(id);
-                    }
+                    follow(id);
                 }
-                Err(_) => forget(),
+                _ => forget(),
             }
         }
     });
@@ -175,6 +206,21 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
         forget();
     };
 
+    // The words just added are the ones to train: the done screen goes to the
+    // project the job was for, not back to a picker.
+    let train_project = move |_| {
+        let project = job.get_untracked().and_then(|job| {
+            projects
+                .get_untracked()
+                .into_iter()
+                .find(|project| project.id == job.project_id)
+        });
+        match project {
+            Some(project) => set_screen.set(Screen::Training(project)),
+            None => set_screen.set(Screen::Projects),
+        }
+    };
+
     let list = move || projects.get();
     let lines = move || job_lines(job.get());
 
@@ -183,7 +229,9 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
             <Header title="Paste" set_screen />
             <div class="paste">
                 <select on:change=move |event| {
-                    set_selected.set(event_target_value(&event));
+                    let project = event_target_value(&event);
+                    remember_project(&project);
+                    set_selected.set(project);
                 }>
                     // A closure, not a call: the projects arrive after the
                     // first render, and a static child would keep the empty
@@ -259,9 +307,7 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                         view! {
                             <div class="row">
                                 <button class="primary" on:click=paste_more>"Paste more"</button>
-                                <button on:click=move |_| set_screen.set(Screen::Projects)>
-                                    "Flashcards"
-                                </button>
+                                <button on:click=train_project>"Flashcards"</button>
                             </div>
                         }
                     })
@@ -298,6 +344,47 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                             .collect::<Vec<_>>()
                     }}
                 </ol>
+
+                // The project's recent loads: a finished paste lives here, so
+                // returning to the screen starts clean but loses nothing.
+                {move || {
+                    let loads = history.get();
+                    (!loads.is_empty()).then(|| {
+                        view! {
+                            <h2>"Recent loads"</h2>
+                            <ul class="history">
+                                {loads
+                                    .into_iter()
+                                    .map(|load| {
+                                        let when = load
+                                            .created_at
+                                            .get(0..16)
+                                            .unwrap_or(&load.created_at)
+                                            .replace('T', " ");
+                                        let what = match load.status.as_str() {
+                                            "done" => load
+                                                .note
+                                                .clone()
+                                                .unwrap_or_else(|| "done".to_owned()),
+                                            "failed" => load
+                                                .error
+                                                .clone()
+                                                .unwrap_or_else(|| "failed".to_owned()),
+                                            "cancelled" => "cancelled".to_owned(),
+                                            other => format!("{other}…"),
+                                        };
+                                        view! {
+                                            <li>
+                                                <span class="when">{when}</span>
+                                                <span class="what">{what}</span>
+                                            </li>
+                                        }
+                                    })
+                                    .collect::<Vec<_>>()}
+                            </ul>
+                        }
+                    })
+                }}
             </div>
         </div>
     }
@@ -374,5 +461,15 @@ fn remember(id: &str) {
 fn forget() {
     if let Some(storage) = storage() {
         let _ = storage.remove_item(JOB_KEY);
+    }
+}
+
+fn remembered_project() -> Option<String> {
+    storage()?.get_item(PROJECT_KEY).ok().flatten()
+}
+
+fn remember_project(id: &str) {
+    if let Some(storage) = storage() {
+        let _ = storage.set_item(PROJECT_KEY, id);
     }
 }

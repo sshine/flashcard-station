@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, project_id, status, phase, sentences, words, new_words,\n                  enriched, note, error\n           FROM ingest_jobs WHERE id = $1",
+  "query": "UPDATE ingest_jobs\n           SET status = 'running', phase = 'slicing', updated_at = now()\n           WHERE id = (SELECT id FROM ingest_jobs\n                       WHERE status = 'queued'\n                       ORDER BY created_at\n                       LIMIT 1 FOR UPDATE SKIP LOCKED)\n           RETURNING id, project_id, status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at, text",
   "describe": {
     "columns": [
       {
@@ -112,12 +112,32 @@
             "name": "error"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "text"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": [
-        "Uuid"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -129,8 +149,10 @@
       true,
       false,
       true,
-      true
+      true,
+      false,
+      false
     ]
   },
-  "hash": "e7b949985181de370e0050f71cdac1d6fdab8cbaacf483ac54b69a44fd6434ee"
+  "hash": "3f0a2cd04a9cdf4cbde850a4c149f3dcf816180eadd8d5c505e7027afc6b1a66"
 }

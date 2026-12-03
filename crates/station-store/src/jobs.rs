@@ -20,6 +20,7 @@ pub struct Job {
     pub enriched: i64,
     pub note: Option<String>,
     pub error: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
 /// Queues a paste and hands back the job to watch.
@@ -29,7 +30,7 @@ pub async fn enqueue(pool: &PgPool, project_id: Uuid, text: &str) -> Result<Job,
         r#"INSERT INTO ingest_jobs (project_id, text)
            VALUES ($1, $2)
            RETURNING id, project_id, status, phase, sentences, words, new_words,
-                     enriched, note, error"#,
+                     enriched, note, error, created_at"#,
         project_id,
         text
     )
@@ -49,7 +50,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                        ORDER BY created_at
                        LIMIT 1 FOR UPDATE SKIP LOCKED)
            RETURNING id, project_id, status, phase, sentences, words, new_words,
-                     enriched, note, error, text"#
+                     enriched, note, error, created_at, text"#
     )
     .fetch_optional(pool)
     .await?;
@@ -66,6 +67,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                 enriched: row.enriched,
                 note: row.note,
                 error: row.error,
+                created_at: row.created_at,
             },
             row.text,
         )
@@ -77,7 +79,7 @@ pub async fn job(pool: &PgPool, id: Uuid) -> Result<Option<Job>, StoreError> {
     let job = sqlx::query_as!(
         Job,
         r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error
+                  enriched, note, error, created_at
            FROM ingest_jobs WHERE id = $1"#,
         id
     )
@@ -92,7 +94,7 @@ pub async fn active_job(pool: &PgPool, project_id: Uuid) -> Result<Option<Job>, 
     let job = sqlx::query_as!(
         Job,
         r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error
+                  enriched, note, error, created_at
            FROM ingest_jobs
            WHERE project_id = $1 AND status IN ('queued', 'running')
            ORDER BY created_at DESC LIMIT 1"#,
@@ -101,6 +103,28 @@ pub async fn active_job(pool: &PgPool, project_id: Uuid) -> Result<Option<Job>, 
     .fetch_optional(pool)
     .await?;
     Ok(job)
+}
+
+/// The project's recent loads, newest first: the history the paste screen
+/// lists so a finished job does not have to live in the active slot.
+pub async fn jobs_for_project(
+    pool: &PgPool,
+    project_id: Uuid,
+    limit: i64,
+) -> Result<Vec<Job>, StoreError> {
+    let jobs = sqlx::query_as!(
+        Job,
+        r#"SELECT id, project_id, status, phase, sentences, words, new_words,
+                  enriched, note, error, created_at
+           FROM ingest_jobs
+           WHERE project_id = $1
+           ORDER BY created_at DESC LIMIT $2"#,
+        project_id,
+        limit
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(jobs)
 }
 
 /// The indexed counts, once the archive phase is done.

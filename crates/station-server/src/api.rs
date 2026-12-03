@@ -27,6 +27,7 @@ pub fn router() -> Router<AppState> {
         .route("/projects/{id}/queue", get(queue))
         .route("/projects/{id}/ingest", axum::routing::post(ingest))
         .route("/projects/{id}/jobs/active", get(active_job))
+        .route("/projects/{id}/jobs", get(list_jobs))
         .route("/projects/{id}/review", axum::routing::post(review))
         .route("/jobs/{id}", get(get_job))
         .route("/jobs/{id}/cancel", axum::routing::post(cancel_job))
@@ -158,6 +159,16 @@ async fn active_job(
 ) -> Result<Json<Option<station_store::Job>>, ApiError> {
     Ok(Json(
         station_store::active_job(&state.pool, project_id).await?,
+    ))
+}
+
+/// `GET /api/projects/{id}/jobs`: the project's recent loads, newest first.
+async fn list_jobs(
+    State(state): State<AppState>,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Vec<station_store::Job>>, ApiError> {
+    Ok(Json(
+        station_store::jobs_for_project(&state.pool, project_id, 20).await?,
     ))
 }
 

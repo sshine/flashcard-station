@@ -67,6 +67,7 @@ pub struct Job {
     pub enriched: i64,
     pub note: Option<String>,
     pub error: Option<String>,
+    pub created_at: String,
 }
 
 /// A `GET`, answered as one value.

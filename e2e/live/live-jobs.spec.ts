@@ -64,6 +64,23 @@ test("a paste job survives leaving the screen and finishes", async ({ context, p
     });
     expect(Date.now() - started).toBeLessThan(120_000);
     await expect(page.locator(".log .report")).toContainText("Indexed");
+
+    // The background job did the load: the row names this project, and its
+    // words are in this project's queue — no frontend step required.
+    const jobs = (await (
+      await context.request.get(`${BASE}/api/projects/${project.id}/jobs`)
+    ).json()) as { project_id: string; status: string }[];
+    expect(jobs[0].project_id).toBe(project.id);
+    expect(jobs[0].status).toBe("done");
+    const queue = (await (
+      await context.request.get(`${BASE}/api/projects/${project.id}/queue`)
+    ).json()) as {
+      new: unknown[];
+      due: unknown[];
+      stats: { words: number };
+    };
+    expect(queue.stats.words).toBeGreaterThan(0);
+    expect(queue.new.length + queue.due.length).toBeGreaterThan(0);
   } finally {
     await context.request.delete(`${BASE}/api/projects/${project.id}`);
   }

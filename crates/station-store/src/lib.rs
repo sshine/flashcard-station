@@ -24,7 +24,7 @@ pub use ingest::{
 };
 pub use jobs::{
     Job, active_job, cancel, cancel_requested, cancelled, claim, enqueue, enriched, failed,
-    finished, indexed, job, recover,
+    finished, indexed, job, jobs_for_project, recover,
 };
 pub use model::{Card, Dump, IngestCounts, Project, Review, Sentence, Word, WordWithCard};
 pub use projects::{
