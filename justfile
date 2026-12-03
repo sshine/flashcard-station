@@ -31,6 +31,24 @@ lint:
 test:
     cargo test --workspace --exclude station-app --all-features
 
+# Put the OpenCode Go key into the keyring, for `just live-test`
+seed-llm-token:
+    secretspec set STATION_LLM_TOKEN --provider keyring \
+        --reason "store my own gateway key for the live test"
+
+# Run the live gateway test: the key from the keyring, the model from the
+# chart — the exact pair the deployment uses, which no offline suite can
+# check. Never part of `just test` or `just ci`: the test itself is
+# #[ignore]d, and this is the only door in.
+live-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    key=$(secretspec get STATION_LLM_TOKEN --provider keyring \
+        --reason "run the live gateway test with my own key")
+    model=$(yq '.llm.model' chart/flashcard-station/values.yaml)
+    OPENCODE_API_KEY="$key" STATION_LIVE_MODEL="$model" \
+        cargo test -p station-pipeline --test live -- --ignored --nocapture
+
 # Build release
 build:
     cargo build --release --workspace --exclude station-app

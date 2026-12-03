@@ -77,7 +77,10 @@ impl Llm {
 
     /// One question, one answer: a system prompt, a user prompt, and the
     /// reply's text. Structured output is the caller's prompt discipline.
-    async fn ask(&self, system: &str, user: &str) -> Result<String, PipelineError> {
+    /// Public because the live gateway test asks one question of the exact
+    /// model the chart deploys, which is the one check no offline suite can
+    /// make.
+    pub async fn ask(&self, system: &str, user: &str) -> Result<String, PipelineError> {
         let mut request = CompletionRequest::new(user)
             .preamble(system)
             .temperature(0.0);

@@ -20,5 +20,10 @@ uuid = { workspace = true, features = ["serde", "v4"] }
 chrono = { workspace = true, features = ["clock", "std"] }
 rig-core = { version = "0.47.1", features = ["reqwest"] }
 
+[dev-dependencies]
+# The live gateway test is #[ignore]d and async; only `just live-test` runs
+# it, so the macros feature rides with the test alone.
+tokio = { workspace = true, features = ["macros"] }
+
 [lints]
 workspace = true

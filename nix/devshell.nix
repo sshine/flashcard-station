@@ -26,6 +26,10 @@
           # `just migrate` and `just sqlx-prepare`.
           pkgs.sqlx-cli
 
+          # `just seed-llm-token` and `just live-test`: the live gateway
+          # test's key lives in the keyring.
+          pkgs.secretspec
+
           # Pushing an image or a chart by hand, when CI is not the one
           # doing it.
           pkgs.skopeo
