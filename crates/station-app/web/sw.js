@@ -5,7 +5,7 @@
 // a client's install fetches this file first, and a new name replaces the
 // old cache wholesale rather than layering this deploy's assets on the
 // last one's.
-const CACHE = "flashcard-station-v3";
+const CACHE = "flashcard-station-v4";
 const SHELL = [
   "/",
   "/app",

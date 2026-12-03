@@ -116,26 +116,24 @@ pub fn SettingsScreen(
         <div class="screen">
             <Header title="Settings" set_screen />
             <div class="settings">
-                <label>
-                    <input
-                        type="checkbox"
-                        prop:checked=move || settings.get().show_pinyin
-                        on:change=toggle_pinyin
-                    />
-                    " Show pinyin"
-                </label>
-                <label>
-                    <input
-                        type="checkbox"
-                        prop:checked=move || settings.get().show_definition
-                        on:change=toggle_definition
-                    />
-                    " Show definition"
-                </label>
-                <p class="hint">
-                    "A checkbox off hides that side of the card: for the side you want to \
-                     guess from memory, not read."
-                </p>
+                <div class="toggles">
+                    <label>
+                        <input
+                            type="checkbox"
+                            prop:checked=move || settings.get().show_pinyin
+                            on:change=toggle_pinyin
+                        />
+                        " Show pinyin"
+                    </label>
+                    <label>
+                        <input
+                            type="checkbox"
+                            prop:checked=move || settings.get().show_definition
+                            on:change=toggle_definition
+                        />
+                        " Show definition"
+                    </label>
+                </div>
 
                 <h2>"Projects"</h2>
                 <ul class="projects">
