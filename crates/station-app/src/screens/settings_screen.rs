@@ -137,17 +137,20 @@ pub fn SettingsScreen(
 
                 <h2>"Projects"</h2>
                 <ul class="projects">
-                    {list()
-                        .into_iter()
-                        .map(|project| {
-                            let id = project.id.clone();
-                            let name = project.name.clone();
-                            // Rebuilt whenever the editing signal moves, so
-                            // the row swaps between its name and its input.
-                            move || {
-                                let id = id.clone();
-                                let name = name.clone();
-                                if editing.get() == id {
+                    // A closure, not a call: the projects arrive after the
+                    // first render, and a static child keeps the empty list.
+                    {move || {
+                        list()
+                            .into_iter()
+                            .map(|project| {
+                                let id = project.id.clone();
+                                let name = project.name.clone();
+                                // Rebuilt whenever the editing signal moves,
+                                // so the row swaps between name and input.
+                                move || {
+                                    let id = id.clone();
+                                    let name = name.clone();
+                                    if editing.get() == id {
                                     view! {
                                         <li class="project-row">
                                             <input
@@ -201,7 +204,8 @@ pub fn SettingsScreen(
                                 }
                             }
                         })
-                        .collect::<Vec<_>>()}
+                        .collect::<Vec<_>>()
+                    }}
                 </ul>
                 <div class="project-new">
                     <input

@@ -50,7 +50,26 @@ pub fn router(state: AppState) -> Router {
         .merge(authed)
         // The built frontend's assets, and nothing else unrouted.
         .fallback_service(ServeDir::new(state.config.static_root.clone()))
+        .layer(middleware::from_fn(revalidate))
         .with_state(state)
+}
+
+/// Asks a cache to check back before serving: the shell and the assets carry
+/// no content version in their URLs, so a browser that trusts its own copy
+/// serves the previous deploy until someone hard-reloads. `no-cache` still
+/// allows a cache; it requires the server to say whether the copy is current.
+/// The API and the agent pages are left alone: one is never cached, the other
+/// carries `no-store` already.
+async fn revalidate(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    let mut response = next.run(request).await;
+    if !path.starts_with("/api") && !path.starts_with("/agents") {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-cache"),
+        );
+    }
+    response
 }
 
 /// The session guard: a minted cookie lets a request through; an API request

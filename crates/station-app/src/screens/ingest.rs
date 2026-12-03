@@ -163,18 +163,23 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                 <select on:change=move |event| {
                     set_selected.set(event_target_value(&event));
                 }>
-                    {list()
-                        .into_iter()
-                        .map(|project| {
-                            let id = project.id.clone();
-                            let name = project.name.clone();
-                            view! {
-                                <option value=id.clone() selected=move || selected.get() == id>
-                                    {name}
-                                </option>
-                            }
-                        })
-                        .collect::<Vec<_>>()}
+                    // A closure, not a call: the projects arrive after the
+                    // first render, and a static child would keep the empty
+                    // list it was built with.
+                    {move || {
+                        list()
+                            .into_iter()
+                            .map(|project| {
+                                let id = project.id.clone();
+                                let name = project.name.clone();
+                                view! {
+                                    <option value=id.clone() selected=move || selected.get() == id>
+                                        {name}
+                                    </option>
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    }}
                 </select>
 
                 <textarea

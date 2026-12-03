@@ -1,11 +1,13 @@
 // The app shell, cached at install and served from the cache when offline.
 // Training itself needs the server — a review is a POST — but the shell,
 // the card that is on the table and the stylesheet it wears do not.
-// The CACHE name moves with every release that changes anything it holds:
-// a client's install fetches this file first, and a new name replaces the
-// old cache wholesale rather than layering this deploy's assets on the
-// last one's.
-const CACHE = "flashcard-station-v4";
+//
+// Network first, cache as the offline fallback. The assets carry no content
+// version in their URL, so a cache-first answer is a deploy behind whenever
+// the bytes changed without the URL changing — and a phone in a car has no
+// hard-reload. The server sends `no-cache` on these paths, so the fetch is a
+// revalidation rather than a download.
+const CACHE = "flashcard-station-v5";
 const SHELL = [
   "/",
   "/app",
@@ -48,22 +50,26 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) {
     return;
   }
-  // The agent pages and the API are never cached; the shell always is.
-  if (url.pathname.startsWith("/api") || url.pathname.startsWith("/agents")) {
+  // The agent pages, the API and the login are never cached: return early
+  // and let the browser do its plain job.
+  if (
+    url.pathname.startsWith("/api") ||
+    url.pathname.startsWith("/agents") ||
+    url.pathname.startsWith("/auth")
+  ) {
     return;
   }
   event.respondWith(
-    caches.match(request).then((hit) => {
-      if (hit) {
-        return hit;
-      }
-      return fetch(request).then((response) => {
-        if (response.ok && !url.pathname.startsWith("/auth")) {
+    fetch(request)
+      .then((response) => {
+        if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put(request, copy));
         }
         return response;
-      });
-    }),
+      })
+      .catch(() =>
+        caches.match(request).then((hit) => hit || Response.error()),
+      ),
   );
 });
