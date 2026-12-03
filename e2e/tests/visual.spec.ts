@@ -30,5 +30,9 @@ test("the screens at phone and desktop sizes", async ({ page, context }) => {
     await page.goto("/app#settings");
     await expect(page.locator(".project-row").first()).toBeVisible();
     await page.screenshot({ path: `${OUT}/settings-${name}.png`, fullPage: true });
+
+    await page.goto("/app#stats");
+    await expect(page.locator(".totals .total").first()).toBeVisible();
+    await page.screenshot({ path: `${OUT}/stats-${name}.png`, fullPage: true });
   }
 });

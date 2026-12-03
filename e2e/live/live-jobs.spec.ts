@@ -46,7 +46,7 @@ test("a paste job survives leaving the screen and finishes", async ({ context, p
 
     const started = Date.now();
     await page.getByRole("button", { name: "Feed it" }).click();
-    await expect(page.locator(".progress")).toBeVisible();
+    await expect(page.locator(".log .active")).toBeVisible();
 
     // Leave: the job must not need this page.
     await page.goto("/app#settings");
@@ -57,14 +57,14 @@ test("a paste job survives leaving the screen and finishes", async ({ context, p
     // screen was away — resets and lists the load in the history.
     await page.goto("/app#paste");
     await expect(
-      page.locator(".progress").or(page.locator(".history")),
+      page.locator(".log .active").or(page.locator(".loads")),
     ).toBeVisible({ timeout: 15_000 });
-    if (await page.locator(".progress").isVisible()) {
+    if (await page.locator(".log .active").isVisible()) {
       await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
         timeout: 120_000,
       });
     }
-    await expect(page.locator(".history")).toContainText("Indexed");
+    await expect(page.locator(".loads")).toContainText("Indexed");
     expect(Date.now() - started).toBeLessThan(120_000);
 
     // The background job did the load: the row names this project, and its
@@ -97,7 +97,7 @@ test("a live paste can be cancelled", async ({ context, page }) => {
     await page.selectOption(".paste select", project.id);
     await page.fill(".paste textarea", TEXT);
     await page.getByRole("button", { name: "Feed it" }).click();
-    await expect(page.locator(".progress")).toBeVisible();
+    await expect(page.locator(".log .active")).toBeVisible();
 
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.locator(".error")).toContainText("Cancelled", {
