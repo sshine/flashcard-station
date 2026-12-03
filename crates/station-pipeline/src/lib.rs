@@ -80,10 +80,16 @@ impl Llm {
     /// Public because the live gateway test asks one question of the exact
     /// model the chart deploys, which is the one check no offline suite can
     /// make.
+    ///
+    /// No deliberation: both calls are mechanical extraction (segment this
+    /// text, look up these words), and the deployed model will otherwise sit
+    /// on ~11k reasoning tokens for a dictionary batch — measured at 113s
+    /// with reasoning against 8s without it.
     pub async fn ask(&self, system: &str, user: &str) -> Result<String, PipelineError> {
         let mut request = CompletionRequest::new(user)
             .preamble(system)
-            .temperature(0.0);
+            .temperature(0.0)
+            .additional_params(serde_json::json!({ "reasoning_effort": "none" }));
         // The gateway routes a conversation's turns together by this key; one
         // fresh key per call is one conversation per question.
         request.options.cache_key = Some(Uuid::new_v4().to_string());
