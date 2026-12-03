@@ -164,6 +164,36 @@ button:disabled {
   color: var(--muted);
 }
 
+/* The wait while the pipeline runs: a spinner, the verb it is on, and a
+   timer, so a quiet enrichment phase reads as work rather than a hang. */
+.paste .progress {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--muted);
+}
+
+.paste .spinner {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: station-spin 0.9s linear infinite;
+}
+
+.paste .elapsed {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes station-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .log .phase {
   margin: 0.15rem 0;
 }

@@ -9,6 +9,12 @@ use crate::api::{self, Card, Project, Queue, ReviewOutcome};
 use crate::app::Screen;
 use crate::screens::Header;
 use crate::settings::Settings;
+use crate::timer::sleep_ms;
+
+/// How long the card takes to turn, matching `transition: transform 0.5s`
+/// on `.card3d .face` in web/style.css. The next card's words must not land
+/// until it has finished, or they appear on the back mid-flip.
+const FLIP_MS: f64 = 500.0;
 
 /// One training session in one project.
 #[component]
@@ -22,6 +28,9 @@ pub fn Training(
     let (stats, set_stats) = signal(crate::api::Stats::default());
     let (position, set_position) = signal(0usize);
     let (flipped, set_flipped) = signal(false);
+    // A rating is in flight and the card is turning back: a second click
+    // would rate the next card with the current one's intent.
+    let (advancing, set_advancing) = signal(false);
     let (loaded, set_loaded) = signal(false);
     let (reviewed, set_reviewed) = signal(0usize);
     let (error, set_error) = signal(String::new());
@@ -72,22 +81,46 @@ pub fn Training(
         let set_reviewed = set_reviewed;
         let set_error = set_error;
         move |_: leptos::ev::MouseEvent| {
+            // One rating per card: a second click during the flip-back must
+            // not rate the next card with this one's intent.
+            if advancing.get_untracked() {
+                return;
+            }
             let Some(card) = cards.get().get(position.get()).cloned() else {
                 return;
             };
+            // Whether the back is showing decides whether the next card may
+            // land yet: its words must not appear mid-flip.
+            let was_flipped = flipped.get_untracked();
+            let flip_started = js_sys::Date::now();
+            set_advancing.set(true);
+            if was_flipped {
+                set_flipped.set(false);
+            }
             let body = serde_json::json!({ "word_id": card.word_id, "rating": rating }).to_string();
             let project_id = project_id.to_string();
             leptos::task::spawn_local(async move {
                 let path = format!("/api/projects/{project_id}/review");
                 match api::post::<ReviewOutcome>(&path, &body).await {
                     // The outcome's interval is the scheduler's business;
-                    // the session's is to move on.
+                    // the session's is to move on — after the card has
+                    // finished turning back, so this card's animation never
+                    // shows the next card's back.
                     Ok(_) => {
-                        set_flipped.set(false);
+                        if was_flipped {
+                            let left = FLIP_MS - (js_sys::Date::now() - flip_started);
+                            if left > 0.0 {
+                                sleep_ms(left as i32).await;
+                            }
+                        }
                         set_position.update(|position| *position += 1);
                         set_reviewed.update(|reviewed| *reviewed += 1);
+                        set_advancing.set(false);
                     }
-                    Err(err) => set_error.set(err),
+                    Err(err) => {
+                        set_error.set(err);
+                        set_advancing.set(false);
+                    }
                 }
             });
         }
@@ -165,7 +198,11 @@ pub fn Training(
                         <div
                             class="card3d"
                             class:flipped=move || flipped.get()
-                            on:click=move |_| set_flipped.update(|flipped| *flipped = !*flipped)
+                            on:click=move |_| {
+                                if !advancing.get_untracked() {
+                                    set_flipped.update(|flipped| *flipped = !*flipped);
+                                }
+                            }
                         >
                             <div class="face front">
                                 <span class="hanzi">{card.hanzi.clone()}</span>
@@ -194,10 +231,10 @@ pub fn Training(
                         </div>
                         <p class="hint">{move || if flipped.get() { "How well did you know it?" } else { "Tap the card to flip" } }</p>
                         <div class="ratings">
-                            <button class="rate again" on:click=rate("again")>"Again"</button>
-                            <button class="rate hard" on:click=rate("hard")>"Hard"</button>
-                            <button class="rate good" on:click=rate("good")>"Good"</button>
-                            <button class="rate easy" on:click=rate("easy")>"Easy"</button>
+                            <button class="rate again" disabled=move || advancing.get() on:click=rate("again")>"Again"</button>
+                            <button class="rate hard" disabled=move || advancing.get() on:click=rate("hard")>"Hard"</button>
+                            <button class="rate good" disabled=move || advancing.get() on:click=rate("good")>"Good"</button>
+                            <button class="rate easy" disabled=move || advancing.get() on:click=rate("easy")>"Easy"</button>
                         </div>
                     </div>
                 }
