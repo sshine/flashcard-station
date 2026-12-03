@@ -53,17 +53,19 @@ test("a paste job survives leaving the screen and finishes", async ({ context, p
     await expect(page.locator(".settings")).toBeVisible();
     await page.waitForTimeout(3000);
 
-    // Return: the screen rejoins the running job, or finds it already done.
+    // Return: the screen rejoins a running job, or — if it finished while the
+    // screen was away — resets and lists the load in the history.
     await page.goto("/app#paste");
     await expect(
-      page.locator(".progress").or(page.getByRole("button", { name: "Done" })),
-    ).toBeVisible();
-
-    await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
-      timeout: 120_000,
-    });
+      page.locator(".progress").or(page.locator(".history")),
+    ).toBeVisible({ timeout: 15_000 });
+    if (await page.locator(".progress").isVisible()) {
+      await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
+        timeout: 120_000,
+      });
+    }
+    await expect(page.locator(".history")).toContainText("Indexed");
     expect(Date.now() - started).toBeLessThan(120_000);
-    await expect(page.locator(".log .report")).toContainText("Indexed");
 
     // The background job did the load: the row names this project, and its
     // words are in this project's queue — no frontend step required.
