@@ -49,6 +49,18 @@ pub async fn list_projects(pool: &PgPool) -> Result<Vec<Project>, StoreError> {
     Ok(projects)
 }
 
+/// One project by id, for a page addressed by it.
+pub async fn project_by_id(pool: &PgPool, id: Uuid) -> Result<Option<Project>, StoreError> {
+    let project = sqlx::query_as!(
+        Project,
+        "SELECT id, name, created_at FROM projects WHERE id = $1",
+        id
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(project)
+}
+
 /// The project a URL names, when there is one. The agent pages address
 /// projects by name: a name is what a language model reads aloud.
 pub async fn project_by_name(pool: &PgPool, name: &str) -> Result<Option<Project>, StoreError> {

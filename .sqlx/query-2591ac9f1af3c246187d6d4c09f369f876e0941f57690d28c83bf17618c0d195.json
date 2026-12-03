@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ingest_jobs\n           SET status = 'done', phase = 'done', note = $2, finished_at = now(), updated_at = now()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2591ac9f1af3c246187d6d4c09f369f876e0941f57690d28c83bf17618c0d195"
+}

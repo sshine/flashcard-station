@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE ingest_jobs\n           SET status = 'running', phase = 'slicing', updated_at = now()\n           WHERE id = (SELECT id FROM ingest_jobs\n                       WHERE status = 'queued'\n                       ORDER BY created_at\n                       LIMIT 1 FOR UPDATE SKIP LOCKED)\n           RETURNING id, project_id, status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at, text",
+  "query": "SELECT id, project_id, status, phase, sentences, words, new_words,\n                  enriched, note, error, created_at,\n                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id\n           FROM ingest_jobs WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -126,18 +126,75 @@
       },
       {
         "ordinal": 11,
-        "name": "text",
-        "type_info": "Text",
+        "name": "started_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "ingest_jobs",
-            "name": "text"
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "sliced_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "sliced_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "indexed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "indexed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "enriched_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "enriched_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "dump_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "dump_id"
           }
         }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid"
+      ]
     },
     "nullable": [
       false,
@@ -151,8 +208,13 @@
       true,
       true,
       false,
-      false
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "3f0a2cd04a9cdf4cbde850a4c149f3dcf816180eadd8d5c505e7027afc6b1a66"
+  "hash": "e9a5fc200a057051a514e38170a50c7e998c682b6df9e1116e04e9c744c1e0bc"
 }

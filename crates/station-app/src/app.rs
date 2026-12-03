@@ -16,6 +16,14 @@ pub enum Screen {
     Projects,
     Training(api::Project),
     Settings,
+    /// Recent loads across every project, or one project's loads.
+    Loads(Option<api::Project>),
+    /// One load's dictionary page, by dump id.
+    Load(String),
+    /// A project's whole vocabulary.
+    Dictionary(api::Project),
+    /// Totals, per-project progress and the streak calendar.
+    Stats,
 }
 
 impl Screen {
@@ -27,11 +35,16 @@ impl Screen {
             Screen::Projects => "projects".to_owned(),
             Screen::Settings => "settings".to_owned(),
             Screen::Training(project) => format!("training/{}", project.id),
+            Screen::Loads(None) => "loads".to_owned(),
+            Screen::Loads(Some(project)) => format!("loads/{}", project.id),
+            Screen::Load(dump_id) => format!("load/{dump_id}"),
+            Screen::Dictionary(project) => format!("dictionary/{}", project.id),
+            Screen::Stats => "stats".to_owned(),
         }
     }
 }
 
-/// What a fragment names. Training carries only the project id: the name
+/// What a fragment names. Project-carrying routes carry only the id; the name
 /// comes from the API, so a cold link resolves it like any other fetch.
 enum Route {
     Home,
@@ -39,6 +52,10 @@ enum Route {
     Projects,
     Settings,
     Training(String),
+    Loads(Option<String>),
+    Load(String),
+    Dictionary(String),
+    Stats,
 }
 
 fn route_from_hash(hash: &str) -> Route {
@@ -48,10 +65,23 @@ fn route_from_hash(hash: &str) -> Route {
         "paste" => Route::Paste,
         "projects" => Route::Projects,
         "settings" => Route::Settings,
-        other => match other.strip_prefix("training/") {
-            Some(id) if !id.is_empty() => Route::Training(id.to_owned()),
-            _ => Route::Home,
-        },
+        "loads" => Route::Loads(None),
+        "stats" => Route::Stats,
+        other => {
+            if let Some(id) = other.strip_prefix("training/") {
+                return Route::Training(id.to_owned());
+            }
+            if let Some(id) = other.strip_prefix("loads/") {
+                return Route::Loads(Some(id.to_owned()));
+            }
+            if let Some(id) = other.strip_prefix("load/") {
+                return Route::Load(id.to_owned());
+            }
+            if let Some(id) = other.strip_prefix("dictionary/") {
+                return Route::Dictionary(id.to_owned());
+            }
+            Route::Home
+        }
     }
 }
 
@@ -79,6 +109,41 @@ pub fn App() -> impl IntoView {
         Route::Paste => set_screen.set(Screen::Paste),
         Route::Projects => set_screen.set(Screen::Projects),
         Route::Settings => set_screen.set(Screen::Settings),
+        Route::Loads(None) => set_screen.set(Screen::Loads(None)),
+        Route::Stats => set_screen.set(Screen::Stats),
+        Route::Load(dump_id) => set_screen.set(Screen::Load(dump_id)),
+        Route::Loads(Some(id)) => {
+            if let Screen::Loads(Some(current)) = screen.get_untracked()
+                && current.id == id
+            {
+                return;
+            }
+            leptos::task::spawn_local(async move {
+                match api::get::<Vec<api::Project>>("/api/projects").await {
+                    Ok(list) => match list.into_iter().find(|project| project.id == id) {
+                        Some(project) => set_screen.set(Screen::Loads(Some(project))),
+                        None => set_screen.set(Screen::Loads(None)),
+                    },
+                    Err(_) => set_screen.set(Screen::Loads(None)),
+                }
+            });
+        }
+        Route::Dictionary(id) => {
+            if let Screen::Dictionary(current) = screen.get_untracked()
+                && current.id == id
+            {
+                return;
+            }
+            leptos::task::spawn_local(async move {
+                match api::get::<Vec<api::Project>>("/api/projects").await {
+                    Ok(list) => match list.into_iter().find(|project| project.id == id) {
+                        Some(project) => set_screen.set(Screen::Dictionary(project)),
+                        None => set_screen.set(Screen::Projects),
+                    },
+                    Err(_) => set_screen.set(Screen::Projects),
+                }
+            });
+        }
         Route::Training(id) => {
             if let Screen::Training(current) = screen.get_untracked()
                 && current.id == id
@@ -137,6 +202,22 @@ pub fn App() -> impl IntoView {
             .into_any(),
             Screen::Settings => view! {
                 <screens::settings_screen::SettingsScreen set_screen settings set_settings />
+            }
+            .into_any(),
+            Screen::Loads(project) => view! {
+                <screens::loads::Loads project set_screen />
+            }
+            .into_any(),
+            Screen::Load(dump_id) => view! {
+                <screens::load::LoadPage dump_id set_screen />
+            }
+            .into_any(),
+            Screen::Dictionary(project) => view! {
+                <screens::dictionary::Dictionary project set_screen />
+            }
+            .into_any(),
+            Screen::Stats => view! {
+                <screens::stats::Stats set_screen />
             }
             .into_any(),
         }

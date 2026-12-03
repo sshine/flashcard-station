@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  count(*) AS \"occurrences!\"\n           FROM word_occurrences o JOIN words w ON w.id = o.word_id\n           WHERE o.dump_id = $1\n           GROUP BY w.id\n           ORDER BY count(*) DESC, w.hanzi ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "char_class",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "char_class"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "occurrences!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "dde673925c70521b3f28ad306ec7f46f567eace72f973b45f0b679cfedcfdc88"
+}

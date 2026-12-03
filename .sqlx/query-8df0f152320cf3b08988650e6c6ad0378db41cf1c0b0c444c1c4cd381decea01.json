@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, project_id, status, phase, sentences, words, new_words,\n                  enriched, note, error, created_at\n           FROM ingest_jobs\n           WHERE project_id = $1\n           ORDER BY created_at DESC LIMIT $2",
+  "query": "SELECT id, project_id, status, phase, sentences, words, new_words,\n                  enriched, note, error, created_at,\n                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id\n           FROM ingest_jobs ORDER BY created_at DESC LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -123,11 +123,76 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 11,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "sliced_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "sliced_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "indexed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "indexed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "enriched_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "enriched_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "dump_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "dump_id"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Int8"
       ]
     },
@@ -142,8 +207,14 @@
       false,
       true,
       true,
-      false
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "eee34f34e58406d3291072ade7a428e05773a1fe6cc3288c526724f917bb8b57"
+  "hash": "8df0f152320cf3b08988650e6c6ad0378db41cf1c0b0c444c1c4cd381decea01"
 }

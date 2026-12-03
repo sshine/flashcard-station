@@ -23,6 +23,10 @@ pub fn Home(set_screen: WriteSignal<Screen>) -> impl IntoView {
                     <span class="glyph">"设"</span>
                     <span>"Settings"</span>
                 </button>
+                <button on:click=move |_| set_screen.set(Screen::Stats)>
+                    <span class="glyph">"统"</span>
+                    <span>"Statistics"</span>
+                </button>
             </nav>
         </div>
     }

@@ -23,7 +23,7 @@ async function startPaste(page: import("@playwright/test").Page) {
   await expect(page.locator(".paste select option").first()).toBeAttached();
   await page.fill(".paste textarea", TEXT);
   await page.getByRole("button", { name: "Feed it" }).click();
-  await expect(page.locator(".progress")).toBeVisible();
+  await expect(page.locator(".log .active")).toBeVisible();
 }
 
 test("a paste keeps running when the screen is left, and the screen rejoins it", async ({
@@ -40,14 +40,14 @@ test("a paste keeps running when the screen is left, and the screen rejoins it",
   // mock was fast and it is already done — either way, not lost).
   await page.goto("/app#paste");
   await expect(
-    page.locator(".progress").or(page.getByRole("button", { name: "Done" })),
+    page.locator(".log .active").or(page.getByRole("button", { name: "Done" })),
   ).toBeVisible();
 
   // And it finishes on its own, with the screen open or not.
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.locator(".log .report")).toContainText("Indexed 1 sentences");
+  await expect(page.locator(".loads")).toContainText("Indexed");
 });
 
 test("a running paste can be cancelled", async ({ page }) => {
@@ -125,5 +125,5 @@ test("the project survives a visit, and a finished load moves to the history", a
 
   // The dropdown remembers the project, and the load is in the history.
   await expect(page.locator(".paste select")).toHaveValue(project.id);
-  await expect(page.locator(".history")).toContainText("Indexed");
+  await expect(page.locator(".loads")).toContainText("Indexed");
 });

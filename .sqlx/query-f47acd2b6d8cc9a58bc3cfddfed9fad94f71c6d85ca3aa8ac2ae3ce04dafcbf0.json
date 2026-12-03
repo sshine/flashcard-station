@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reviews (card_id, project_id, rating, reviewed_at, stability, difficulty)\n         VALUES ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int2",
+        "Timestamptz",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f47acd2b6d8cc9a58bc3cfddfed9fad94f71c6d85ca3aa8ac2ae3ce04dafcbf0"
+}

@@ -1,9 +1,13 @@
 //! The screens: one file each, and a back button they share.
 
+pub mod dictionary;
 pub mod home;
 pub mod ingest;
+pub mod load;
+pub mod loads;
 pub mod projects;
 pub mod settings_screen;
+pub mod stats;
 pub mod training;
 
 use leptos::prelude::*;
@@ -24,5 +28,46 @@ pub fn Header(
             </button>
             <h1>{title}</h1>
         </header>
+    }
+}
+
+/// The word table a dictionary page shows: the entry, and how often the text
+/// uses it.
+#[component]
+pub fn WordTable(words: Vec<crate::api::DictionaryWord>) -> impl IntoView {
+    view! {
+        <table class="words">
+            <thead>
+                <tr>
+                    <th>"汉字"</th>
+                    <th>"pinyin"</th>
+                    <th>"gloss"</th>
+                    <th>"class"</th>
+                    <th>"HSK"</th>
+                    <th>"×"</th>
+                </tr>
+            </thead>
+            <tbody>
+                {words
+                    .into_iter()
+                    .map(|word| {
+                        view! {
+                            <tr>
+                                <td class="hanzi">{word.hanzi}</td>
+                                <td>{word.pinyin.unwrap_or_default()}</td>
+                                <td>{word.gloss.unwrap_or_default()}</td>
+                                <td class="class">{word.char_class.unwrap_or_default()}</td>
+                                <td>
+                                    {word.hsk_level
+                                        .map(|level| level.to_string())
+                                        .unwrap_or_default()}
+                                </td>
+                                <td class="count">{word.occurrences.to_string()}</td>
+                            </tr>
+                        }
+                    })
+                    .collect::<Vec<_>>()}
+            </tbody>
+        </table>
     }
 }
