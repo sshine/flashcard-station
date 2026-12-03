@@ -1,13 +1,18 @@
-//! The two checkboxes, kept in localStorage so they survive a reload and
-//! follow the app onto a phone's home screen.
+//! The settings, kept in localStorage so they survive a reload and follow
+//! the app onto a phone's home screen.
 
 /// What the settings screen offers.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// Show pinyin on the back of a card.
     pub show_pinyin: bool,
     /// Show the definition on the back of a card.
     pub show_definition: bool,
+    /// The project the paste screen picks before anything is fed to it.
+    /// Absent until the settings screen names one, so a fresh install
+    /// falls back to the most recently fed project instead.
+    #[serde(default)]
+    pub default_project_id: Option<String>,
 }
 
 const KEY: &str = "flashcard-station:settings";
@@ -38,6 +43,7 @@ impl Default for Settings {
         Settings {
             show_pinyin: true,
             show_definition: true,
+            default_project_id: None,
         }
     }
 }

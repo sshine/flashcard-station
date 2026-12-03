@@ -1,7 +1,11 @@
 // The app shell, cached at install and served from the cache when offline.
 // Training itself needs the server — a review is a POST — but the shell,
 // the card that is on the table and the stylesheet it wears do not.
-const CACHE = "flashcard-station-v1";
+// The CACHE name moves with every release that changes anything it holds:
+// a client's install fetches this file first, and a new name replaces the
+// old cache wholesale rather than layering this deploy's assets on the
+// last one's.
+const CACHE = "flashcard-station-v2";
 const SHELL = [
   "/",
   "/app",

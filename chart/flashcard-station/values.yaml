@@ -38,7 +38,11 @@ postgres:
 
 # The LLM the paste pipeline talks to, through the OpenCode Go gateway.
 llm:
-  model: deepseek-v4.1-flash-1070
+  # The name of a model the OpenCode Go subscription includes. The gateway
+  # rejects anything else with a 400 that names the console, and
+  # `just live-test` runs the deployment's exact pair — this name and the
+  # key from the keyring — before a release ships.
+  model: deepseek-v4.1-flash
   # Secret holding the gateway key, under `apiKeyKey`.
   existingSecret: ""
   apiKeyKey: api-key

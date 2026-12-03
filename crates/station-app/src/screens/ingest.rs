@@ -28,9 +28,15 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     leptos::task::spawn_local(async move {
         match api::get::<Vec<Project>>("/api/projects").await {
             Ok(list) => {
-                // The most recently fed project, which is what a fresh paste
-                // almost always belongs to.
-                if let Some(first) = list.first() {
+                // The default the settings screen named, and failing that
+                // the most recently fed project, which is what a fresh
+                // paste almost always belongs to.
+                let default_id = settings.get_untracked().default_project_id;
+                let pick = list
+                    .iter()
+                    .find(|project| Some(&project.id) == default_id.as_ref())
+                    .or_else(|| list.first());
+                if let Some(first) = pick {
                     set_selected.set(first.id.clone());
                 }
                 set_projects.set(list);
@@ -38,10 +44,6 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
             Err(err) => set_error.set(err),
         }
     });
-
-    // The settings signal is read by nothing here yet; it stays a prop so
-    // the paste screen shares the shape the training screen reads.
-    let _ = settings.get();
 
     let paste_from_clipboard = move |_| {
         let set_text = set_text;

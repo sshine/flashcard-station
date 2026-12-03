@@ -1,7 +1,9 @@
-//! The settings screen: two checkboxes, saved where a reload finds them.
+//! The settings screen: the card checkboxes, and the project manager —
+//! create, rename, delete, and the one the paste screen picks by default.
 
 use leptos::prelude::*;
 
+use crate::api::{self, Project};
 use crate::app::Screen;
 use crate::screens::Header;
 use crate::settings::Settings;
@@ -23,6 +25,92 @@ pub fn SettingsScreen(
         set_settings.update(|value| value.show_definition = !value.show_definition);
         settings.get_untracked().save();
     };
+
+    // The project manager. The server already speaks CRUD under /api/projects;
+    // this is the screen that finally says it aloud.
+    let (projects, set_projects) = signal(Vec::<Project>::new());
+    let (error, set_error) = signal(String::new());
+    // The id of the project being renamed, and the draft in its input.
+    let (editing, set_editing) = signal(String::new());
+    let (draft, set_draft) = signal(String::new());
+    let (new_name, set_new_name) = signal(String::new());
+
+    // Signal setters are Copy, so this closure is too: callable once here
+    // and from every button that needs the list again.
+    let reload = move || {
+        leptos::task::spawn_local(async move {
+            match api::get::<Vec<Project>>("/api/projects").await {
+                Ok(list) => set_projects.set(list),
+                Err(err) => set_error.set(err),
+            }
+        });
+    };
+    reload();
+
+    let create = move |_| {
+        let name = new_name.get_untracked().trim().to_owned();
+        if name.is_empty() {
+            set_error.set("a project needs a name".to_owned());
+            return;
+        }
+        let body = serde_json::json!({ "name": name }).to_string();
+        leptos::task::spawn_local(async move {
+            match api::post::<Project>("/api/projects", &body).await {
+                Ok(_) => {
+                    set_new_name.set(String::new());
+                    set_error.set(String::new());
+                    reload();
+                }
+                Err(err) => set_error.set(err),
+            }
+        });
+    };
+
+    let save_rename = move |_| {
+        let id = editing.get_untracked();
+        if id.is_empty() {
+            return;
+        }
+        let name = draft.get_untracked().trim().to_owned();
+        let body = serde_json::json!({ "name": name }).to_string();
+        leptos::task::spawn_local(async move {
+            match api::patch::<Project>(&format!("/api/projects/{id}"), &body).await {
+                Ok(_) => {
+                    set_editing.set(String::new());
+                    set_error.set(String::new());
+                    reload();
+                }
+                Err(err) => set_error.set(err),
+            }
+        });
+    };
+
+    let remove = move |id: String| {
+        leptos::task::spawn_local(async move {
+            match api::delete(&format!("/api/projects/{id}")).await {
+                Ok(()) => {
+                    // A deleted default is no default: the paste screen
+                    // falls back to the most recently fed project.
+                    set_settings.update(|value| {
+                        if value.default_project_id.as_deref() == Some(id.as_str()) {
+                            value.default_project_id = None;
+                        }
+                    });
+                    settings.get_untracked().save();
+                    set_error.set(String::new());
+                    reload();
+                }
+                Err(err) => set_error.set(err),
+            }
+        });
+    };
+
+    let make_default = move |id: String| {
+        set_settings.update(|value| value.default_project_id = Some(id));
+        settings.get_untracked().save();
+    };
+
+    let list = move || projects.get();
 
     view! {
         <div class="screen">
@@ -48,6 +136,94 @@ pub fn SettingsScreen(
                     "A checkbox off hides that side of the card: for the side you want to \
                      guess from memory, not read."
                 </p>
+
+                <h2>"Projects"</h2>
+                <ul class="projects">
+                    {list()
+                        .into_iter()
+                        .map(|project| {
+                            let id = project.id.clone();
+                            let name = project.name.clone();
+                            // Rebuilt whenever the editing signal moves, so
+                            // the row swaps between its name and its input.
+                            move || {
+                                let id = id.clone();
+                                let name = name.clone();
+                                if editing.get() == id {
+                                    view! {
+                                        <li class="project-row">
+                                            <input
+                                                class="project-edit"
+                                                prop:value=move || draft.get()
+                                                on:input=move |event| {
+                                                    set_draft.set(event_target_value(&event));
+                                                }
+                                            />
+                                            <button on:click=save_rename>"save"</button>
+                                            <button on:click=move |_| set_editing.set(String::new())>
+                                                "cancel"
+                                            </button>
+                                        </li>
+                                    }
+                                        .into_any()
+                                } else {
+                                    let is_default =
+                                        settings.get().default_project_id.as_deref()
+                                            == Some(id.as_str());
+                                    let rename_id = id.clone();
+                                    let rename_name = name.clone();
+                                    let delete_id = id.clone();
+                                    let default_id = id.clone();
+                                    view! {
+                                        <li class="project-row">
+                                            <span class="project-name">
+                                                {name.clone()}
+                                                {if is_default { " (default)" } else { "" }}
+                                            </span>
+                                            <button on:click=move |_| {
+                                                set_editing.set(rename_id.clone());
+                                                set_draft.set(rename_name.clone());
+                                            }>"rename"</button>
+                                            <button on:click=move |_| remove(delete_id.clone())>
+                                                "delete"
+                                            </button>
+                                            {if is_default {
+                                                None::<&str>.into_any()
+                                            } else {
+                                                view! {
+                                                    <button on:click=move |_| make_default(
+                                                        default_id.clone(),
+                                                    )>"make default"</button>
+                                                }
+                                                    .into_any()
+                                            }}
+                                        </li>
+                                    }
+                                        .into_any()
+                                }
+                            }
+                        })
+                        .collect::<Vec<_>>()}
+                </ul>
+                <div class="project-new">
+                    <input
+                        class="project-edit"
+                        placeholder="new project name"
+                        prop:value=move || new_name.get()
+                        on:input=move |event| {
+                            set_new_name.set(event_target_value(&event));
+                        }
+                    />
+                    <button on:click=create>"add"</button>
+                </div>
+                <p class="hint">
+                    "The default is what the paste screen picks before anything has been \
+                     fed to it; the most recently fed project comes after."
+                </p>
+                {move || {
+                    let error = error.get();
+                    (!error.is_empty()).then(|| view! { <p class="error">{error}</p> })
+                }}
             </div>
         </div>
     }

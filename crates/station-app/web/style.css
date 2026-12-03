@@ -317,6 +317,41 @@ button:disabled {
   gap: 0.5rem;
 }
 
+.settings h2 {
+  font-size: 1.1rem;
+  margin: 0.5rem 0 0;
+}
+
+/* The project manager: one row per project, its buttons beside its name,
+   and the new-project row shaped like the rest. */
+.settings .projects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.settings .project-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.settings .project-name {
+  flex: 1;
+}
+
+.settings .project-edit {
+  flex: 1;
+}
+
+.settings .project-new {
+  display: flex;
+  gap: 0.5rem;
+}
+
 /* --- summary ------------------------------------------------------------ */
 
 .summary {

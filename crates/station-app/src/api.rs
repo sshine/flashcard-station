@@ -131,6 +131,48 @@ pub async fn post<T: DeserializeOwned>(path: &str, body: &str) -> Result<T, Stri
     serde_json::from_str(&text).map_err(|err| format!("the reply was not the JSON expected: {err}"))
 }
 
+/// A `PATCH` with a JSON body, answered as one value.
+pub async fn patch<T: DeserializeOwned>(path: &str, body: &str) -> Result<T, String> {
+    let window = window()?;
+    let init = web_sys::RequestInit::new();
+    init.set_method("PATCH");
+    init.set_body(&JsValue::from_str(body));
+    let request = web_sys::Request::new_with_str_and_init(path, &init).map_err(js_error)?;
+    request
+        .headers()
+        .set("content-type", "application/json")
+        .map_err(js_error)?;
+    let response = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_error)?;
+    let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
+    if !response.ok() {
+        return Err(status_message(&response));
+    }
+    let text = JsFuture::from(response.text().map_err(js_error)?)
+        .await
+        .map_err(js_error)?
+        .as_string()
+        .unwrap_or_default();
+    serde_json::from_str(&text).map_err(|err| format!("the reply was not the JSON expected: {err}"))
+}
+
+/// A `DELETE`, answered with nothing but its status.
+pub async fn delete(path: &str) -> Result<(), String> {
+    let window = window()?;
+    let init = web_sys::RequestInit::new();
+    init.set_method("DELETE");
+    let request = web_sys::Request::new_with_str_and_init(path, &init).map_err(js_error)?;
+    let response = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(js_error)?;
+    let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
+    if !response.ok() {
+        return Err(status_message(&response));
+    }
+    Ok(())
+}
+
 /// A `POST` whose answer is a stream of events, each handed to `on_event`
 /// as it arrives.
 ///
