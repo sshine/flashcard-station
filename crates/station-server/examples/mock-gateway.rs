@@ -51,7 +51,7 @@ async fn reply(State(delay): State<u64>, Json(body): Json<Value>) -> Json<Value>
     }
     let messages = body["messages"].as_array().cloned().unwrap_or_default();
     let system = text(
-        &messages
+        messages
             .first()
             .map(|message| &message["content"])
             .unwrap_or(&Value::Null),
