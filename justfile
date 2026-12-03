@@ -31,6 +31,39 @@ lint:
 test:
     cargo test --workspace --exclude station-app --all-features
 
+# The e2e server Playwright starts: a throwaway database, a fixture session
+# key the tests mint their cookie with, the built frontend, and plain HTTP so
+# the browser may hold the cookie. Not part of `just test` or `just ci`.
+serve-e2e:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just db-up >/dev/null
+    psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -q \
+      -c "drop database if exists station_e2e" \
+      -c "create database station_e2e owner station"
+    mkdir -p .e2e
+    # 32 bytes the tests sign a session cookie with. Minted per run, never
+    # committed; the file is in .gitignore.
+    printf '0123456789abcdef0123456789abcdef' > .e2e/session-key
+    static=$(nix build .#frontend --no-link --print-out-paths)
+    STATION_DATABASE_URL=postgres://station:station@127.0.0.1:5433/station_e2e \
+    OPENCODE_API_KEY=e2e-fixture \
+        exec cargo run -p station-server -- serve \
+          --bind 127.0.0.1:8081 \
+          --health-bind 127.0.0.1:8082 \
+          --base-url http://127.0.0.1:8081 \
+          --static-root "$static" \
+          --oidc-issuer https://zitadel.shine.town \
+          --oidc-client-id e2e \
+          --session-key-file .e2e/session-key \
+          --llm-model e2e \
+          --insecure-cookies
+
+# Browser tests, from the flake's Playwright. Playwright starts serve-e2e
+# itself; the same store browser runs here and in CI.
+e2e *args:
+    playwright test -c e2e/playwright.config.ts {{args}}
+
 # Put the OpenCode Go key into the keyring, for `just live-test`
 seed-llm-token:
     secretspec set STATION_LLM_TOKEN --provider keyring \

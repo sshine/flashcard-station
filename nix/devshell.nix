@@ -6,6 +6,14 @@
   imports = [ inputs.devshell.flakeModule ];
   perSystem =
     { config, pkgs, ... }:
+    let
+      # The e2e browser and runner; underscore-prefixed so import-tree leaves
+      # it as a plain helper.
+      playwright = import ./_playwright.nix {
+        inherit pkgs;
+        withChromium = false;
+      };
+    in
     {
       devshells.default = {
         packages = [
@@ -40,6 +48,10 @@
           # Forgejo releases from a local run.
           pkgs.forgejo-cli
           pkgs.cacert
+
+          # `just e2e`: the Playwright runner, with its browsers from the
+          # store rather than a download step.
+          playwright.playwright-test
         ];
 
         env = [
@@ -50,6 +62,18 @@
           {
             name = "SSL_CERT_FILE";
             value = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+          }
+          # The wrapper already points here; naming it again keeps a bare node
+          # and anything the tests spawn at the same store path.
+          {
+            name = "PLAYWRIGHT_BROWSERS_PATH";
+            value = "${playwright.browsers}";
+          }
+          # The browsers come from the store, so Playwright's check for a
+          # distribution it recognises has nothing useful to say.
+          {
+            name = "PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS";
+            value = "true";
           }
           # Build against the committed query cache, not against whatever
           # DATABASE_URL happens to point at. Only `just sqlx-prepare` turns

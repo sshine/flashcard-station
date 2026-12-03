@@ -31,6 +31,25 @@ Pushing git is bookkeeping for the humans; it is not the release. This clone
 has no working git remote by default, and the deployment follows the registry
 image, never a branch.
 
+## Validating UI changes
+
+Every change that touches `crates/station-app` or the static shell is checked
+in a real browser before it is called done. The Playwright runner and its
+Chromium come from this flake — `just e2e` — so there is no npm step, and the
+same store browser runs on every machine.
+
+- Add or update a test under `e2e/tests/` for the behaviour you changed. The
+  session cookie is minted from the fixture key `just serve-e2e` writes, so no
+  Zitadel login is needed; the server gets a throwaway database.
+- Look at the screens, do not just trust a green run:
+  `e2e/tests/visual.spec.ts` saves phone (390×844) and desktop (1440×900)
+  screenshots to `.playwright-mcp/visual/`. Open them and check that the CSS
+  and the browser build actually loaded.
+- The Playwright agents (`playwright-test-{planner,generator,healer}`) and the
+  test-runner MCP server are configured in `opencode.json`; the article is
+  https://simonshine.dk/articles/agentic-playwright-testing-with-nix/.
+- `just e2e` is not part of `just ci`: run it explicitly for UI work.
+
 ## Checking a release against the gateway
 
 `just live-test` asks the real OpenCode Go gateway one question with the

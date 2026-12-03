@@ -37,6 +37,7 @@
 .playwright-mcp/
 
 # End-to-end run artifacts
+/.e2e/
 /e2e/test-results/
 /e2e/playwright-report/
 
