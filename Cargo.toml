@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.12"
+version = "0.1.13"
 edition = "2024"
 # rig-core 0.47 requires 1.97.1; everything else in the workspace needs less.
 rust-version = "1.97.1"
@@ -14,9 +14,9 @@ homepage = "https://chinese.shine.town"
 # Versions live here and the crates inherit them; feature sets stay with the crate
 # that needs them, since those are what differ between members.
 [workspace.dependencies]
-station-srs = { version = "0.1.12", path = "crates/station-srs" }
-station-store = { version = "0.1.12", path = "crates/station-store" }
-station-pipeline = { version = "0.1.12", path = "crates/station-pipeline" }
+station-srs = { version = "0.1.13", path = "crates/station-srs" }
+station-store = { version = "0.1.13", path = "crates/station-store" }
+station-pipeline = { version = "0.1.13", path = "crates/station-pipeline" }
 
 axum = { version = "0.8.9", default-features = false }
 axum-extra = { version = "0.12.6", default-features = false }
