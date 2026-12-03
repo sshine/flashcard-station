@@ -171,9 +171,10 @@ pub async fn review_word(
     };
 
     sqlx::query!(
-        "INSERT INTO reviews (card_id, rating, reviewed_at, stability, difficulty)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO reviews (card_id, project_id, rating, reviewed_at, stability, difficulty)
+         VALUES ($1, $2, $3, $4, $5, $6)",
         card_id,
+        project_id,
         i16::from(rating.grade()),
         now,
         outcome.stability,

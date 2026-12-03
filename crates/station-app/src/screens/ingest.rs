@@ -4,7 +4,7 @@
 
 use leptos::prelude::*;
 
-use crate::api::{self, Job, Project};
+use crate::api::{self, Job, JobEntry, Project};
 use crate::app::Screen;
 use crate::screens::Header;
 use crate::settings::Settings;
@@ -18,13 +18,6 @@ const JOB_KEY: &str = "flashcard-station:job";
 /// back the way it was left, not jump to the most recently fed project.
 const PROJECT_KEY: &str = "flashcard-station:project";
 
-/// One line the chat log shows: a phase passing, or the report at the end.
-#[derive(Clone, Debug, PartialEq)]
-enum LogLine {
-    Phase(String),
-    Report(String),
-}
-
 /// The universal prompt's front end.
 #[component]
 pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) -> impl IntoView {
@@ -32,12 +25,13 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     let (selected, set_selected) = signal(String::new());
     let (text, set_text) = signal(String::new());
     let (job, set_job) = signal(Option::<Job>::None);
-    // The project's recent loads: a finished paste lives here, not in the
-    // active slot, so returning to the screen starts clean.
-    let (history, set_history) = signal(Vec::<Job>::new());
+    // The newest loads across every project: a finished paste lives here,
+    // not in the active slot, so returning to the screen starts clean.
+    let (loads, set_loads) = signal(Vec::<JobEntry>::new());
     let (error, set_error) = signal(String::new());
-    // Seconds on the wait, and the verb it is saying.
-    let (elapsed, set_elapsed) = signal(0u64);
+    // A clock for the running step's timer; the finished steps read their
+    // wall times off the job row instead.
+    let (now_ms, set_now) = signal(js_sys::Date::now());
     let (verb, set_verb) = signal(VERBS[0]);
     // One poll loop per job; a newer job retires the older loop.
     let (run, set_run) = signal(0u64);
@@ -75,25 +69,20 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
         }
     });
 
-    // The history follows the chosen project.
-    Effect::new(move |_| {
-        let project = selected.get();
-        if project.is_empty() {
-            return;
+    // The widget lists the newest loads across every project, whatever the
+    // dropdown says.
+    leptos::task::spawn_local(async move {
+        if let Ok(list) = api::get::<Vec<JobEntry>>("/api/jobs").await {
+            set_loads.set(list.into_iter().take(8).collect());
         }
-        leptos::task::spawn_local(async move {
-            match api::get::<Vec<Job>>(&format!("/api/projects/{project}/jobs")).await {
-                Ok(list) => set_history.set(list),
-                Err(err) => set_error.set(err),
-            }
-        });
     });
 
-    // Follow a job by id: poll its row, tick the timer, rotate the verbs.
+    // Follow a job by id: poll its row, tick the running step's timer, rotate
+    // the verbs.
     let follow = move |id: String| {
         set_run.update(|value| *value += 1);
         let this_run = run.get_untracked();
-        set_elapsed.set(0);
+        set_now.set(js_sys::Date::now());
         let verbs = shuffled_verbs();
         set_verb.set(verbs[0]);
         leptos::task::spawn_local(async move {
@@ -106,14 +95,11 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                     Ok(current) => {
                         let terminal =
                             matches!(current.status.as_str(), "done" | "failed" | "cancelled");
-                        let project = current.project_id.clone();
                         set_job.set(Some(current));
                         if terminal {
-                            // The finished load moves to the history list.
-                            if let Ok(list) =
-                                api::get::<Vec<Job>>(&format!("/api/projects/{project}/jobs")).await
-                            {
-                                set_history.set(list);
+                            // The finished load moves to the widget.
+                            if let Ok(list) = api::get::<Vec<JobEntry>>("/api/jobs").await {
+                                set_loads.set(list.into_iter().take(8).collect());
                             }
                             break;
                         }
@@ -128,7 +114,7 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                 if run.get_untracked() != this_run {
                     break;
                 }
-                set_elapsed.set(seconds);
+                set_now.set(js_sys::Date::now());
                 if seconds.is_multiple_of(4) {
                     set_verb.set(verbs[(seconds / 4) as usize % verbs.len()]);
                 }
@@ -222,7 +208,6 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     };
 
     let list = move || projects.get();
-    let lines = move || job_lines(job.get());
 
     view! {
         <div class="screen">
@@ -287,21 +272,6 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                     }}
                 </div>
 
-                // The wait is minutes long on a big paste, and the pipeline is
-                // quiet for most of it; a spinner, a timer and a rotating verb
-                // say it is working.
-                {move || {
-                    running().then(|| {
-                        view! {
-                            <div class="progress">
-                                <span class="spinner"></span>
-                                <span class="verb">{verb.get()}"…"</span>
-                                <span class="elapsed">{format!("{}s", elapsed.get())}</span>
-                            </div>
-                        }
-                    })
-                }}
-
                 {move || {
                     done().then(|| {
                         view! {
@@ -329,59 +299,105 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                     (!message.is_empty()).then(|| view! { <p class="error">{message}</p> })
                 }}
 
-                <ol class="log">
-                    {move || {
-                        lines()
-                            .into_iter()
-                            .map(|line| match line {
-                                LogLine::Phase(message) => view! {
-                                    <li class="phase">{message}</li>
-                                },
-                                LogLine::Report(message) => view! {
-                                    <li class="report">{message}</li>
-                                },
-                            })
-                            .collect::<Vec<_>>()
-                    }}
-                </ol>
-
-                // The project's recent loads: a finished paste lives here, so
-                // returning to the screen starts clean but loses nothing.
+                // The paste as a timeline: each finished step keeps its wall
+                // time in the margin, and the step still running is the last
+                // item — spinner, rolling verb and a live timer, aligned with
+                // the list it belongs to.
                 {move || {
-                    let loads = history.get();
-                    (!loads.is_empty()).then(|| {
+                    let current = job.get()?;
+                    let (steps, total) = timeline(&current, now_ms.get(), verb.get());
+                    if steps.is_empty() && total.is_none() {
+                        return None;
+                    }
+                    Some(view! {
+                        <ol class="log">
+                            {steps
+                                .into_iter()
+                                .map(|step| {
+                                    if step.active {
+                                        view! {
+                                            <li class="active">
+                                                <span class="spinner"></span>
+                                                {step.text}
+                                                <span class="took">{step.took}</span>
+                                            </li>
+                                        }
+                                            .into_any()
+                                    } else {
+                                        view! {
+                                            <li class="phase">
+                                                {step.text}
+                                                <span class="took">{step.took}</span>
+                                            </li>
+                                        }
+                                            .into_any()
+                                    }
+                                })
+                                .collect::<Vec<_>>()}
+                        </ol>
+                        {total.map(|total| view! { <p class="report">{total}</p> })}
+                    })
+                }}
+
+                // The newest loads across every project: a finished paste
+                // lives here, so returning to the screen starts clean but
+                // loses nothing. Each row names the project it went into and
+                // opens the load's dictionary page.
+                {move || {
+                    let entries = loads.get();
+                    (!entries.is_empty()).then(|| {
                         view! {
                             <h2>"Recent loads"</h2>
-                            <ul class="history">
-                                {loads
+                            <ul class="loads">
+                                {entries
                                     .into_iter()
-                                    .map(|load| {
-                                        let when = load
+                                    .map(|entry| {
+                                        let when = entry
+                                            .job
                                             .created_at
                                             .get(0..16)
-                                            .unwrap_or(&load.created_at)
+                                            .unwrap_or(&entry.job.created_at)
                                             .replace('T', " ");
-                                        let what = match load.status.as_str() {
-                                            "done" => load
-                                                .note
-                                                .clone()
-                                                .unwrap_or_else(|| "done".to_owned()),
-                                            "failed" => load
+                                        let what = match entry.job.status.as_str() {
+                                            "done" => {
+                                                entry.job.note.clone().unwrap_or_else(|| "done".to_owned())
+                                            }
+                                            "failed" => entry
+                                                .job
                                                 .error
                                                 .clone()
                                                 .unwrap_or_else(|| "failed".to_owned()),
                                             "cancelled" => "cancelled".to_owned(),
                                             other => format!("{other}…"),
                                         };
+                                        let project = entry.project_name.clone();
+                                        let dump_id = entry.job.dump_id.clone();
+                                        let open = dump_id.clone();
                                         view! {
                                             <li>
-                                                <span class="when">{when}</span>
-                                                <span class="what">{what}</span>
+                                                <button
+                                                    class="load-row"
+                                                    disabled=dump_id.is_none()
+                                                    on:click=move |_| {
+                                                        if let Some(id) = open.clone() {
+                                                            set_screen.set(Screen::Load(id));
+                                                        }
+                                                    }
+                                                >
+                                                    <span class="when">{when}</span>
+                                                    <span class="project">{project}</span>
+                                                    <span class="what">{what}</span>
+                                                </button>
                                             </li>
                                         }
                                     })
                                     .collect::<Vec<_>>()}
                             </ul>
+                            <div class="row">
+                                <button on:click=move |_| set_screen.set(Screen::Loads(None))>
+                                    "All loads"
+                                </button>
+                            </div>
                         }
                     })
                 }}
@@ -417,31 +433,99 @@ fn shuffled_verbs() -> Vec<&'static str> {
     verbs
 }
 
-/// The log, derived from the job row: the phases that happened, and the
-/// report when the paste is done.
-fn job_lines(job: Option<Job>) -> Vec<LogLine> {
-    let Some(job) = job else {
-        return Vec::new();
-    };
-    let mut lines = Vec::new();
-    if job.phase != "queued" {
-        lines.push(LogLine::Phase("Slicing…".to_owned()));
+/// One line of the paste timeline: the step, the wall time it took, and
+/// whether it is the one running now.
+struct Step {
+    text: String,
+    took: String,
+    active: bool,
+}
+
+/// A timestamp from the job row as browser milliseconds; absent or invalid
+/// stamps parse to nothing.
+fn parse_ms(stamp: &Option<String>) -> Option<f64> {
+    stamp
+        .as_ref()
+        .map(|text| js_sys::Date::parse(text))
+        .filter(|ms| !ms.is_nan())
+}
+
+/// A duration the way a person reads it: sub-second tenths, whole seconds,
+/// then minutes and hours.
+fn fmt_ms(ms: f64) -> String {
+    let seconds = (ms / 1000.0).max(0.0);
+    if seconds < 1.0 {
+        format!("{seconds:.1}s")
+    } else if seconds < 60.0 {
+        format!("{seconds:.0}s")
+    } else if seconds < 3600.0 {
+        let minutes = (seconds / 60.0).floor();
+        format!("{minutes:.0}m {:.0}s", seconds - minutes * 60.0)
+    } else {
+        let hours = (seconds / 3600.0).floor();
+        let minutes = ((seconds - hours * 3600.0) / 60.0).floor();
+        format!("{hours:.0}h {minutes:.0}m")
     }
-    if let (Some(sentences), Some(words)) = (job.sentences, job.words) {
-        lines.push(LogLine::Phase(format!(
-            "Indexed {sentences} sentences, {words} words."
-        )));
+}
+
+/// The paste as a timeline: finished steps with their times, then — while the
+/// job runs — the current step as the rolling verb with a live timer, and
+/// when it is done the total.
+fn timeline(job: &Job, now_ms: f64, verb: &str) -> (Vec<Step>, Option<String>) {
+    let start = parse_ms(&job.started_at);
+    let mut steps = Vec::new();
+
+    if let (Some(start), Some(sliced)) = (start, parse_ms(&job.sliced_at)) {
+        steps.push(Step {
+            text: "Separating words…".to_owned(),
+            took: fmt_ms(sliced - start),
+            active: false,
+        });
     }
-    if job.status == "done" {
-        lines.push(LogLine::Phase(format!(
-            "Looked up {} dictionary entries.",
-            job.enriched
-        )));
-        if let Some(note) = &job.note {
-            lines.push(LogLine::Report(note.clone()));
+    if let (Some(sliced), Some(indexed), Some(sentences), Some(words)) = (
+        parse_ms(&job.sliced_at),
+        parse_ms(&job.indexed_at),
+        job.sentences,
+        job.words,
+    ) {
+        steps.push(Step {
+            text: format!("Indexing {sentences} sentences, {words} words…"),
+            took: fmt_ms(indexed - sliced),
+            active: false,
+        });
+    }
+    if let (Some(indexed), Some(enriched)) = (parse_ms(&job.indexed_at), parse_ms(&job.enriched_at))
+    {
+        steps.push(Step {
+            text: format!("Looking up {} dictionary entries…", job.enriched),
+            took: fmt_ms(enriched - indexed),
+            active: false,
+        });
+    }
+
+    if matches!(job.status.as_str(), "queued" | "running") {
+        let phase_start = parse_ms(&job.indexed_at)
+            .or_else(|| parse_ms(&job.sliced_at))
+            .or(start)
+            .unwrap_or(now_ms);
+        steps.push(Step {
+            text: format!("{verb}…"),
+            took: fmt_ms(now_ms - phase_start),
+            active: true,
+        });
+    }
+
+    let total = if job.status == "done" {
+        match (start, parse_ms(&job.finished_at)) {
+            (Some(start), Some(finished)) => {
+                Some(format!("Finished in {}", fmt_ms(finished - start)))
+            }
+            _ => None,
         }
-    }
-    lines
+    } else {
+        None
+    };
+    (steps, total)
 }
 
 fn storage() -> Option<web_sys::Storage> {

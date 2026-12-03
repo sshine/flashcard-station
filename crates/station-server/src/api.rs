@@ -6,7 +6,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::get,
 };
 use chrono::Utc;
@@ -30,7 +30,11 @@ pub fn router() -> Router<AppState> {
         .route("/projects/{id}/jobs", get(list_jobs))
         .route("/projects/{id}/review", axum::routing::post(review))
         .route("/jobs/{id}", get(get_job))
+        .route("/jobs", get(recent_jobs))
         .route("/jobs/{id}/cancel", axum::routing::post(cancel_job))
+        .route("/loads/{dump_id}", get(get_load))
+        .route("/projects/{id}/dictionary", get(project_dictionary))
+        .route("/stats", get(statistics))
 }
 
 async fn list_projects(
@@ -92,14 +96,27 @@ pub struct Queue {
     pub stats: station_store::TrainingStats,
 }
 
+/// One set's size, as the training screen asks for it.
+#[derive(Debug, Deserialize)]
+struct QueueRequest {
+    size: Option<i64>,
+}
+
 async fn queue(
     State(state): State<AppState>,
     Path(project_id): Path<Uuid>,
+    Query(request): Query<QueueRequest>,
 ) -> Result<Json<Queue>, ApiError> {
     let now = Utc::now();
-    let due =
-        station_store::due_cards(&state.pool, project_id, now, state.config.max_due_cards).await?;
-    let new = station_store::new_words(&state.pool, project_id, state.config.max_new_cards).await?;
+    // One number: the set is due cards first, then new words fill the rest —
+    // a session settles its debts before it introduces anything.
+    let size = request
+        .size
+        .unwrap_or(state.config.max_due_cards + state.config.max_new_cards)
+        .clamp(1, 100);
+    let due = station_store::due_cards(&state.pool, project_id, now, size).await?;
+    let room = (size - due.len() as i64).max(0);
+    let new = station_store::new_words(&state.pool, project_id, room).await?;
     let stats = station_store::stats(&state.pool, project_id, now).await?;
     Ok(Json(Queue { due, new, stats }))
 }
@@ -170,6 +187,70 @@ async fn list_jobs(
     Ok(Json(
         station_store::jobs_for_project(&state.pool, project_id, 20).await?,
     ))
+}
+
+/// `GET /api/jobs`: the newest loads across every project, each with the
+/// project it went into.
+#[derive(serde::Serialize)]
+struct JobView {
+    #[serde(flatten)]
+    job: station_store::Job,
+    project_name: String,
+}
+
+async fn recent_jobs(State(state): State<AppState>) -> Result<Json<Vec<JobView>>, ApiError> {
+    let jobs = station_store::recent_jobs(&state.pool, 50).await?;
+    Ok(Json(
+        jobs.into_iter()
+            .map(|(job, project_name)| JobView { job, project_name })
+            .collect(),
+    ))
+}
+
+/// `GET /api/loads/{dump_id}`: one load and the words it added.
+#[derive(serde::Serialize)]
+struct LoadView {
+    #[serde(flatten)]
+    load: station_store::Load,
+    words: Vec<station_store::DictionaryWord>,
+}
+
+async fn get_load(
+    State(state): State<AppState>,
+    Path(dump_id): Path<Uuid>,
+) -> Result<Json<LoadView>, ApiError> {
+    let load = station_store::load(&state.pool, dump_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such load"))?;
+    let words = station_store::words_of_dump(&state.pool, dump_id).await?;
+    Ok(Json(LoadView { load, words }))
+}
+
+/// `GET /api/stats`: the statistics page's snapshot.
+async fn statistics(
+    State(state): State<AppState>,
+) -> Result<Json<station_store::Statistics>, ApiError> {
+    Ok(Json(
+        station_store::statistics(&state.pool, Utc::now()).await?,
+    ))
+}
+
+/// `GET /api/projects/{id}/dictionary`: a project's whole vocabulary.
+#[derive(serde::Serialize)]
+struct DictionaryView {
+    project: station_store::Project,
+    words: Vec<station_store::DictionaryWord>,
+}
+
+async fn project_dictionary(
+    State(state): State<AppState>,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<DictionaryView>, ApiError> {
+    let project = station_store::project_by_id(&state.pool, project_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such project"))?;
+    let words = station_store::words_of_project(&state.pool, project_id).await?;
+    Ok(Json(DictionaryView { project, words }))
 }
 
 #[derive(Debug, Deserialize)]

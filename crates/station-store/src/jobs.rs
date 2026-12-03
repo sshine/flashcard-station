@@ -21,6 +21,12 @@ pub struct Job {
     pub note: Option<String>,
     pub error: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
+    pub started_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub sliced_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub indexed_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub enriched_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub finished_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub dump_id: Option<Uuid>,
 }
 
 /// Queues a paste and hands back the job to watch.
@@ -30,7 +36,8 @@ pub async fn enqueue(pool: &PgPool, project_id: Uuid, text: &str) -> Result<Job,
         r#"INSERT INTO ingest_jobs (project_id, text)
            VALUES ($1, $2)
            RETURNING id, project_id, status, phase, sentences, words, new_words,
-                     enriched, note, error, created_at"#,
+                     enriched, note, error, created_at,
+                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id"#,
         project_id,
         text
     )
@@ -44,13 +51,15 @@ pub async fn enqueue(pool: &PgPool, project_id: Uuid, text: &str) -> Result<Job,
 pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
     let claimed = sqlx::query!(
         r#"UPDATE ingest_jobs
-           SET status = 'running', phase = 'slicing', updated_at = now()
+           SET status = 'running', phase = 'slicing', started_at = now(), updated_at = now()
            WHERE id = (SELECT id FROM ingest_jobs
                        WHERE status = 'queued'
                        ORDER BY created_at
                        LIMIT 1 FOR UPDATE SKIP LOCKED)
            RETURNING id, project_id, status, phase, sentences, words, new_words,
-                     enriched, note, error, created_at, text"#
+                     enriched, note, error, created_at,
+                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,
+                     text"#
     )
     .fetch_optional(pool)
     .await?;
@@ -68,6 +77,12 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                 note: row.note,
                 error: row.error,
                 created_at: row.created_at,
+                started_at: row.started_at,
+                sliced_at: row.sliced_at,
+                indexed_at: row.indexed_at,
+                enriched_at: row.enriched_at,
+                finished_at: row.finished_at,
+                dump_id: row.dump_id,
             },
             row.text,
         )
@@ -79,7 +94,8 @@ pub async fn job(pool: &PgPool, id: Uuid) -> Result<Option<Job>, StoreError> {
     let job = sqlx::query_as!(
         Job,
         r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error, created_at
+                  enriched, note, error, created_at,
+                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
            FROM ingest_jobs WHERE id = $1"#,
         id
     )
@@ -94,7 +110,8 @@ pub async fn active_job(pool: &PgPool, project_id: Uuid) -> Result<Option<Job>, 
     let job = sqlx::query_as!(
         Job,
         r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error, created_at
+                  enriched, note, error, created_at,
+                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
            FROM ingest_jobs
            WHERE project_id = $1 AND status IN ('queued', 'running')
            ORDER BY created_at DESC LIMIT 1"#,
@@ -115,7 +132,8 @@ pub async fn jobs_for_project(
     let jobs = sqlx::query_as!(
         Job,
         r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error, created_at
+                  enriched, note, error, created_at,
+                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
            FROM ingest_jobs
            WHERE project_id = $1
            ORDER BY created_at DESC LIMIT $2"#,
@@ -127,20 +145,34 @@ pub async fn jobs_for_project(
     Ok(jobs)
 }
 
+/// The slice finished; indexing starts now. The two are the first two steps
+/// the paste screen times.
+pub async fn sliced(pool: &PgPool, id: Uuid) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE ingest_jobs SET sliced_at = now(), updated_at = now() WHERE id = $1",
+        id
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// The indexed counts, once the archive phase is done.
 pub async fn indexed(
     pool: &PgPool,
     id: Uuid,
+    dump_id: Uuid,
     sentences: i32,
     words: i32,
     new_words: i32,
 ) -> Result<(), StoreError> {
     sqlx::query!(
         r#"UPDATE ingest_jobs
-           SET phase = 'enriching', sentences = $2, words = $3, new_words = $4,
-               updated_at = now()
+           SET phase = 'enriching', dump_id = $2, sentences = $3, words = $4, new_words = $5,
+               indexed_at = now(), updated_at = now()
            WHERE id = $1"#,
         id,
+        dump_id,
         sentences,
         words,
         new_words
@@ -153,7 +185,7 @@ pub async fn indexed(
 /// The dictionary lookups that ran, as the wait ends.
 pub async fn enriched(pool: &PgPool, id: Uuid, enriched: i64) -> Result<(), StoreError> {
     sqlx::query!(
-        "UPDATE ingest_jobs SET enriched = $2, updated_at = now() WHERE id = $1",
+        "UPDATE ingest_jobs SET enriched = $2, enriched_at = now(), updated_at = now() WHERE id = $1",
         id,
         enriched
     )
@@ -166,7 +198,7 @@ pub async fn enriched(pool: &PgPool, id: Uuid, enriched: i64) -> Result<(), Stor
 pub async fn finished(pool: &PgPool, id: Uuid, note: &str) -> Result<(), StoreError> {
     sqlx::query!(
         r#"UPDATE ingest_jobs
-           SET status = 'done', phase = 'done', note = $2, updated_at = now()
+           SET status = 'done', phase = 'done', note = $2, finished_at = now(), updated_at = now()
            WHERE id = $1"#,
         id,
         note
@@ -180,7 +212,7 @@ pub async fn finished(pool: &PgPool, id: Uuid, note: &str) -> Result<(), StoreEr
 pub async fn failed(pool: &PgPool, id: Uuid, error: &str) -> Result<(), StoreError> {
     sqlx::query!(
         r#"UPDATE ingest_jobs
-           SET status = 'failed', error = $2, updated_at = now()
+           SET status = 'failed', error = $2, finished_at = now(), updated_at = now()
            WHERE id = $1"#,
         id,
         error
@@ -219,7 +251,7 @@ pub async fn cancel_requested(pool: &PgPool, id: Uuid) -> Result<bool, StoreErro
 /// The terminal state a cancelled job lands in.
 pub async fn cancelled(pool: &PgPool, id: Uuid) -> Result<(), StoreError> {
     sqlx::query!(
-        "UPDATE ingest_jobs SET status = 'cancelled', updated_at = now() WHERE id = $1",
+        "UPDATE ingest_jobs SET status = 'cancelled', finished_at = now(), updated_at = now() WHERE id = $1",
         id
     )
     .execute(pool)
@@ -237,4 +269,33 @@ pub async fn recover(pool: &PgPool) -> Result<u64, StoreError> {
     .execute(pool)
     .await?;
     Ok(recovered.rows_affected())
+}
+
+/// The newest jobs across every project, each with the name of the project
+/// it went into: the paste screen's widget and the global loads list.
+pub async fn recent_jobs(pool: &PgPool, limit: i64) -> Result<Vec<(Job, String)>, StoreError> {
+    let jobs = sqlx::query_as!(
+        Job,
+        r#"SELECT id, project_id, status, phase, sentences, words, new_words,
+                  enriched, note, error, created_at,
+                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
+           FROM ingest_jobs ORDER BY created_at DESC LIMIT $1"#,
+        limit
+    )
+    .fetch_all(pool)
+    .await?;
+    let projects = sqlx::query!("SELECT id, name FROM projects")
+        .fetch_all(pool)
+        .await?;
+    Ok(jobs
+        .into_iter()
+        .map(|job| {
+            let name = projects
+                .iter()
+                .find(|project| project.id == job.project_id)
+                .map(|project| project.name.clone())
+                .unwrap_or_default();
+            (job, name)
+        })
+        .collect())
 }

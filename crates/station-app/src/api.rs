@@ -68,6 +68,13 @@ pub struct Job {
     pub note: Option<String>,
     pub error: Option<String>,
     pub created_at: String,
+    /// Claimed, and each phase's end: the timeline's wall times.
+    pub started_at: Option<String>,
+    pub sliced_at: Option<String>,
+    pub indexed_at: Option<String>,
+    pub enriched_at: Option<String>,
+    pub finished_at: Option<String>,
+    pub dump_id: Option<String>,
 }
 
 /// A `GET`, answered as one value.
@@ -203,4 +210,80 @@ fn js_error(value: JsValue) -> String {
     value
         .as_string()
         .unwrap_or_else(|| "a browser call failed".to_owned())
+}
+
+/// One load as the global list shows it: the job and the project it went
+/// into.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct JobEntry {
+    #[serde(flatten)]
+    pub job: Job,
+    pub project_name: String,
+}
+
+/// One word on a dictionary page.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct DictionaryWord {
+    pub hanzi: String,
+    pub pinyin: Option<String>,
+    pub gloss: Option<String>,
+    pub char_class: Option<String>,
+    pub hsk_level: Option<i16>,
+    pub occurrences: i64,
+}
+
+/// One load and the words it added.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct LoadView {
+    pub dump_id: String,
+    pub project_id: String,
+    pub project_name: String,
+    pub created_at: String,
+    pub words: Vec<DictionaryWord>,
+}
+
+/// A project's whole vocabulary.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct DictionaryView {
+    pub project: Project,
+    pub words: Vec<DictionaryWord>,
+}
+
+/// The statistics snapshot, as the stats screen reads it.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Totals {
+    pub words: i64,
+    pub trained: i64,
+    pub cards: i64,
+    pub due: i64,
+    pub reviews: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ProjectStats {
+    pub project_id: String,
+    pub name: String,
+    pub words: i64,
+    pub trained: i64,
+    pub unencountered: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Day {
+    pub date: String,
+    pub reviews: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+pub struct Streak {
+    pub current: i64,
+    pub longest: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Statistics {
+    pub totals: Totals,
+    pub projects: Vec<ProjectStats>,
+    pub daily: Vec<Day>,
+    pub streak: Streak,
 }

@@ -127,7 +127,8 @@ pub struct IngestReport {
 #[serde(tag = "phase", rename_all = "snake_case")]
 pub enum PhaseEvent {
     Slicing,
-    Indexed { counts: IngestCounts },
+    Sliced,
+    Indexed { dump_id: Uuid, counts: IngestCounts },
     Enriched { looked_up: u64 },
     Done { report: IngestReport },
 }
@@ -190,10 +191,12 @@ pub async fn ingest(
             return Ok(report);
         }
     };
+    let _ = progress.send(PhaseEvent::Sliced).await;
 
     let indexed = index_dump(pool, project_id, text, &sliced).await?;
     let _ = progress
         .send(PhaseEvent::Indexed {
+            dump_id: indexed.dump_id,
             counts: indexed.counts,
         })
         .await;

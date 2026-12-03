@@ -9,14 +9,17 @@
 //! Every query here is compile-time checked against the committed `.sqlx/`
 //! cache; `just sqlx-prepare` is the only thing that regenerates it.
 
+mod dictionary;
 mod error;
 mod ingest;
 mod jobs;
 mod model;
 mod projects;
+mod statistics;
 mod training;
 mod tutor;
 
+pub use dictionary::{DictionaryWord, Load, load, words_of_dump, words_of_project};
 pub use error::StoreError;
 pub use ingest::{
     IndexedDump, SlicedDump, SlicedSentence, index_dump, update_word_dictionary,
@@ -24,12 +27,12 @@ pub use ingest::{
 };
 pub use jobs::{
     Job, active_job, cancel, cancel_requested, cancelled, claim, enqueue, enriched, failed,
-    finished, indexed, job, jobs_for_project, recover,
+    finished, indexed, job, jobs_for_project, recent_jobs, recover, sliced,
 };
 pub use model::{Card, Dump, IngestCounts, Project, Review, Sentence, Word, WordWithCard};
 pub use projects::{
-    DEFAULT_PROJECT_NAME, create_project, delete_project, list_projects, project_by_name,
-    rename_project,
+    DEFAULT_PROJECT_NAME, create_project, delete_project, list_projects, project_by_id,
+    project_by_name, rename_project,
 };
 pub use training::{ReviewOutcome, TrainingStats, due_cards, new_words, review_word, stats};
 pub use tutor::{
@@ -82,3 +85,4 @@ pub async fn ready(pool: &Pool) -> Result<(), StoreError> {
         .await?;
     Ok(())
 }
+pub use statistics::{Day, ProjectStats, Statistics, Streak, Totals, statistics};

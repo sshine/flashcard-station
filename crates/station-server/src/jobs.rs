@@ -51,10 +51,12 @@ async fn run(
             while let Some(event) = progress_rx.recv().await {
                 let result = match event {
                     PhaseEvent::Slicing => Ok(()),
-                    PhaseEvent::Indexed { counts } => {
+                    PhaseEvent::Sliced => station_store::sliced(&pool, id).await,
+                    PhaseEvent::Indexed { dump_id, counts } => {
                         station_store::indexed(
                             &pool,
                             id,
+                            dump_id,
                             counts.sentences as i32,
                             counts.distinct_words as i32,
                             counts.new_words as i32,
