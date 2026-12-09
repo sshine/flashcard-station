@@ -11,6 +11,9 @@ anything.
 First decide whether the paste contains any Chinese (Han) characters.
 
 If it does:
+- Traditional and simplified characters are both Chinese. Keep every sentence \
+and every word exactly as the user wrote it: never convert between the two \
+scripts.
 - Ignore every kind of metadata: subtitle numbering, timestamps, speaker \
 labels, markup, file headers. Only the language content matters.
 - Split the content into its sentences. A sentence is what a subtitle line \
@@ -19,6 +22,8 @@ or a Chinese sentence break gives you.
 dictionary splits continuous characters, joining characters that form one \
 word (我今天很开心 → 我 / 今天 / 很 / 开心). Punctuation is never part of a \
 word. Latin text and numbers inside a sentence are left out of the word list.
+- A line with no Chinese characters at all is not content for this service; \
+leave it out.
 - Every word you list must appear in its sentence, exactly as written. Never \
 add a related, synonymous, or same-level word the sentence does not contain: \
 the flashcards train this text, not its subject field.
@@ -46,6 +51,9 @@ conjunction, preposition, interjection, or a compound class like verb+object>\
 \", \"hsk_level\": <1-9, or null when the word is not in the HSK lists>}]
 
 Rules:
+- Echo each word exactly as it was asked. Traditional and simplified \
+characters are both Chinese; if the word is traditional, answer in \
+traditional characters, and never convert between the scripts.
 - Every word in the list appears exactly once in the reply, in the same order.
 - The gloss is short: a word or three, not a paragraph.
 - hsk_level refers to the HSK 3.0 vocabulary lists. When in doubt, use the \

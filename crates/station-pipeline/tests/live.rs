@@ -80,6 +80,55 @@ async fn a_dictionary_batch_answers_without_deliberation() {
     assert_eq!(entries.len(), 27, "one entry per word, none invented");
 }
 
+/// A drive transcript is English narration around traditional Chinese. Before
+/// the fix, the English-only chunk made the model answer
+/// `contains_chinese: false`, which the repair path read as a truncated reply
+/// and halved until the whole paste failed. The chunk is now skipped and the
+/// traditional sentences survive with their original characters.
+#[tokio::test]
+#[ignore = "live: needs the OpenCode Go key; run with `just live-test`"]
+async fn a_mixed_paste_skips_an_english_chunk_and_keeps_traditional_chinese() {
+    use station_pipeline::{SliceOutcome, slice_and_dice};
+
+    let model = match std::env::var("STATION_LIVE_MODEL") {
+        Ok(model) => model,
+        Err(_) => panic!("STATION_LIVE_MODEL must name the model the chart deploys"),
+    };
+    let llm = match Llm::from_env(&model, station_pipeline::DEFAULT_LLM_MAX_TOKENS) {
+        Ok(llm) => llm,
+        Err(err) => panic!("no gateway key in OPENCODE_API_KEY: {err}"),
+    };
+
+    let traditional = include_str!("fixtures/traditional.txt").trim();
+    // Longer than one slice chunk, so the first chunk is English-only.
+    let english = "word ".repeat(600);
+    let text = format!("{english}\n{traditional}");
+    let SliceOutcome::Chinese(dump) = slice_and_dice(&llm, &text)
+        .await
+        .unwrap_or_else(|err| panic!("the mixed paste should slice: {err}"))
+    else {
+        panic!("the fixture is Chinese");
+    };
+
+    let joined: String = dump.sentences.iter().map(|s| s.text.as_str()).collect();
+    assert!(
+        !joined.contains("word"),
+        "English narration was indexed: {joined:?}"
+    );
+    for line in traditional.lines() {
+        assert!(joined.contains(line), "lost {line:?} from {joined:?}");
+    }
+    for sentence in &dump.sentences {
+        for word in &sentence.words {
+            assert!(
+                sentence.text.contains(word.as_str()),
+                "{word:?} is not in {:?}; the reply changed script",
+                sentence.text
+            );
+        }
+    }
+}
+
 /// A paste of distinct lines, each one sentence, no punctuation inside.
 fn a_chinese_paste(lines: usize) -> String {
     (1..=lines)

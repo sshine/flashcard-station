@@ -16,13 +16,13 @@ test.beforeEach(async ({ context }) => {
   }
 });
 
-async function paste(page: Page, projectId?: string) {
+async function paste(page: Page, text = TEXT, projectId?: string) {
   await page.goto("/app#paste");
   await expect(page.locator(".paste select option").first()).toBeAttached();
   if (projectId) {
     await page.selectOption(".paste select", projectId);
   }
-  await page.fill(".paste textarea", TEXT);
+  await page.fill(".paste textarea", text);
   await page.getByRole("button", { name: "Feed it" }).click();
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
     timeout: 30_000,
@@ -42,6 +42,36 @@ test("the paste timeline keeps each step's time and finishes with a total", asyn
     await expect(steps.nth(index).locator(".took")).not.toBeEmpty();
   }
   await expect(page.locator(".report")).toContainText("Finished in");
+});
+
+test("a traditional paste indexes, enriches and trains", async ({
+  page,
+  context,
+}) => {
+  // The same sentence the fixtures use, in a project of its own: the training
+  // test below assumes Main's queue is exactly one paste deep.
+  const created = await context.request.post(`${BASE}/api/projects`, {
+    data: { name: "Traditional" },
+  });
+  const project = (await created.json()) as { id: string };
+  const traditional = "這個學生說，他學習中國的語言和詞彙。";
+  await paste(page, traditional, project.id);
+
+  await expect(page.locator(".loads .load-row").first()).toBeEnabled();
+  await page.locator(".loads .load-row").first().click();
+  await expect(page).toHaveURL(/#load\//);
+
+  const rows = page.locator(".words tbody tr");
+  await expect(rows.first()).toBeVisible();
+  // Every word the mock dictionary saw comes back with its entry; a row's
+  // pinyin is the mock's "mó", so the phase really ran on these words.
+  await expect(page.locator(".words tbody tr", { hasText: "mó" }).first()).toBeVisible();
+  await expect(page.locator(".words tbody tr", { hasText: "這" }).first()).toBeVisible();
+
+  // And the words are trainable in the project the paste went to.
+  await page.getByRole("button", { name: "Project dictionary" }).click();
+  await page.getByRole("button", { name: "Train" }).click();
+  await expect(page.locator(".card3d")).toBeVisible();
 });
 
 test("the settings choose a set size, and the queue honours it", async ({

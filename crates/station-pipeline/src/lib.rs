@@ -294,6 +294,11 @@ pub enum SliceOutcome {
 /// truncating at the same place instead of letting the loop run forever.
 const SLICE_REPAIR_ATTEMPTS: usize = 8;
 
+/// The future one slice question returns, boxed so the chunk loop can take an
+/// asker without a new trait.
+type AskFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, PipelineError>> + Send + 'a>>;
+
 /// The universal prompt's first half: classify, and if there is Chinese,
 /// segment it into sentences and cut each into its words.
 ///
@@ -303,6 +308,20 @@ const SLICE_REPAIR_ATTEMPTS: usize = 8;
 /// is not indexed or dictionary-looked-up twice. A reply that still runs out
 /// of output keeps its complete sentences and re-asks for the uncovered tail.
 pub async fn slice_and_dice(llm: &Llm, text: &str) -> Result<SliceOutcome, PipelineError> {
+    let llm = llm.clone();
+    slice_with(text, move |chunk| {
+        let llm = llm.clone();
+        Box::pin(async move { llm.ask(prompts::SLICE_AND_DICE, chunk).await })
+    })
+    .await
+}
+
+/// The same loop with the question abstracted, so tests can script the
+/// gateway's answers without a network or a database.
+async fn slice_with<F>(text: &str, ask: F) -> Result<SliceOutcome, PipelineError>
+where
+    F: for<'a> Fn(&'a str) -> AskFuture<'a>,
+{
     let mut merge = SliceMerge::default();
     let mut pending: VecDeque<(String, usize)> = slicing::chunks(text)
         .into_iter()
@@ -310,7 +329,17 @@ pub async fn slice_and_dice(llm: &Llm, text: &str) -> Result<SliceOutcome, Pipel
         .collect();
 
     while let Some((chunk, repairs)) = pending.pop_front() {
-        let reply = llm.ask(prompts::SLICE_AND_DICE, &chunk).await?;
+        // A piece with no Han characters has nothing to index. Asking the
+        // model about it only invites the answer `contains_chinese: false`,
+        // which the repair path below would read as a reply that lost its
+        // sentences: it would halve the piece and ask again until it gave up.
+        // That made every English-only paste — and every transcript with a
+        // long English stretch — fail instead of reporting no Chinese.
+        if !slicing::contains_han(&chunk) {
+            continue;
+        }
+
+        let reply = ask(&chunk).await?;
 
         let parsed = match slicing::parse_or_repair(&reply) {
             Ok(Some(parsed)) => parsed,
@@ -437,7 +466,7 @@ pub async fn enrich_missing(
 
         let mut updated = 0u64;
         for word in &missing {
-            let Some(entry) = entries.iter().find(|e| e.hanzi == word.hanzi) else {
+            let Some(entry) = entry_for(&entries, &word.hanzi) else {
                 continue;
             };
             update_word_dictionary(
@@ -471,6 +500,29 @@ struct DictEntry {
     gloss: String,
     char_class: String,
     hsk_level: Option<u8>,
+}
+
+/// The reply entry for a requested word.
+///
+/// An exact echo wins. Otherwise the entry whose simplified form matches the
+/// word's is used, which is how a traditional word still gets its pinyin when
+/// the model answers in simplified characters (or the other way around). Two
+/// entries that fold to the same key are ambiguous and match neither: giving a
+/// word the other word's gloss is worse than leaving it for the next batch.
+fn entry_for<'a>(entries: &'a [DictEntry], word: &str) -> Option<&'a DictEntry> {
+    if let Some(exact) = entries.iter().find(|entry| entry.hanzi == word) {
+        return Some(exact);
+    }
+    let key = station_store::lookup_key(word);
+    let mut folded = entries
+        .iter()
+        .filter(|entry| station_store::lookup_key(&entry.hanzi) == key);
+    let only = folded.next()?;
+    if folded.next().is_some() {
+        None
+    } else {
+        Some(only)
+    }
 }
 
 /// Strips the one thing models reliably do wrong: wrapping the object in a
@@ -551,5 +603,117 @@ mod tests {
         .expect("one entry");
         assert_eq!(entries[0].hanzi, "忙");
         assert_eq!(entries[0].hsk_level, Some(1));
+    }
+
+    /// The incident this pins: a transcript that starts with a long English
+    /// stretch used to fail the whole ingest. The first chunk had no Chinese,
+    /// the model answered `contains_chinese: false`, and the repair path read
+    /// that as a truncated reply with no recovered sentences: it halved the
+    /// chunk and re-asked until it reported "the recovered sentences did not
+    /// match the chunk". A chunk with no Han characters needs no question.
+    #[tokio::test]
+    async fn an_english_paste_is_not_chinese_without_asking_the_model() {
+        let asked = std::cell::Cell::new(0);
+        let outcome = slice_with("Hello, world. This is an English sentence.", |_| {
+            asked.set(asked.get() + 1);
+            Box::pin(async { Ok(r#"{"contains_chinese": false, "sentences": []}"#.to_owned()) })
+        })
+        .await
+        .expect("a non-Chinese paste is a normal outcome");
+        assert!(matches!(outcome, SliceOutcome::NotChinese));
+        assert_eq!(
+            asked.get(),
+            0,
+            "no question about text without Han characters"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_traditional_reply_is_merged_with_its_original_characters() {
+        let traditional = r#"{"contains_chinese": true, "sentences": [
+            {"text": "這個學生說他學習中國的語言和詞彙。",
+             "words": ["這個", "學生", "說", "他", "學習", "中國", "的", "語言", "和", "詞彙"]}
+        ]}"#;
+        let outcome = slice_with(
+            "這個學生說他學習中國的語言和詞彙。",
+            |_| Box::pin(async move { Ok(traditional.to_owned()) }),
+        )
+        .await
+        .expect("a traditional paste slices");
+        let SliceOutcome::Chinese(dump) = outcome else {
+            panic!("Chinese expected");
+        };
+        assert_eq!(dump.sentences.len(), 1);
+        assert_eq!(dump.sentences[0].text, "這個學生說他學習中國的語言和詞彙。");
+        assert_eq!(
+            dump.sentences[0].words,
+            [
+                "這個", "學生", "說", "他", "學習", "中國", "的", "語言", "和", "詞彙"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_english_only_chunk_inside_a_mixed_paste_is_skipped() {
+        // Two chunks: the first is long English-only text, the second is
+        // Chinese. Only the Chinese chunk is asked about.
+        let english = "word ".repeat(600);
+        let text = format!("{english}\n這個學生說他學習中國的語言。");
+        let asked = std::cell::Cell::new(0);
+        let outcome = slice_with(&text, |chunk| {
+            asked.set(asked.get() + 1);
+            assert!(chunk.contains('學'), "only the Chinese chunk is asked");
+            Box::pin(async {
+                Ok(r#"{"contains_chinese": true, "sentences": [
+                        {"text": "這個學生說他學習中國的語言。",
+                         "words": ["這個", "學生", "說", "他", "學習", "中國", "的", "語言"]}
+                    ]}"#
+                .to_owned())
+            })
+        })
+        .await
+        .expect("the mixed paste slices");
+        let SliceOutcome::Chinese(dump) = outcome else {
+            panic!("Chinese expected");
+        };
+        assert_eq!(dump.sentences.len(), 1);
+        assert_eq!(asked.get(), 1);
+    }
+
+    /// The enrichment incident: the dictionary was asked for traditional
+    /// words and answered in simplified ones. Exact matching found nothing,
+    /// so the batch updated zero rows and the pipeline stopped with every
+    /// word still blank. Folding the lookup key makes the answer usable.
+    #[test]
+    fn a_simplified_dictionary_reply_enriches_a_traditional_word() {
+        let entries: Vec<DictEntry> = parse_json(
+            r#"[{"hanzi":"词汇","pinyin":"cíhuì","gloss":"vocabulary","char_class":"noun","hsk_level":5}]"#,
+        )
+        .expect("one entry");
+        let entry = entry_for(&entries, "詞彙").expect("the folded form matches");
+        assert_eq!(entry.pinyin, "cíhuì");
+        assert_eq!(entry.gloss, "vocabulary");
+    }
+
+    #[test]
+    fn an_exact_echo_wins_over_a_folded_one() {
+        let entries: Vec<DictEntry> = parse_json(
+            r#"[{"hanzi":"词汇","pinyin":"a","gloss":"a","char_class":"noun","hsk_level":1},
+                {"hanzi":"詞彙","pinyin":"b","gloss":"b","char_class":"noun","hsk_level":1}]"#,
+        )
+        .expect("two entries");
+        assert_eq!(entry_for(&entries, "詞彙").expect("exact").pinyin, "b");
+    }
+
+    #[test]
+    fn an_ambiguous_fold_matches_neither_word() {
+        // 發 and 髮 both fold to 发; a reply that contains both cannot say
+        // which one the requested 发 was.
+        let entries: Vec<DictEntry> = parse_json(
+            r#"[{"hanzi":"發","pinyin":"fā","gloss":"to send","char_class":"verb","hsk_level":1},
+                {"hanzi":"髮","pinyin":"fà","gloss":"hair","char_class":"noun","hsk_level":1}]"#,
+        )
+        .expect("two entries");
+        assert!(entry_for(&entries, "发").is_none());
     }
 }

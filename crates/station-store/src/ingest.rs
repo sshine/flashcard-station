@@ -105,11 +105,17 @@ pub async fn index_dump(
 /// One sentence's words that actually occur in it, in the order given, and
 /// how many did not. A true lexeme of a sentence is always a substring of it;
 /// anything else is the model freelancing, which this drops.
+///
+/// The comparison folds both sides to their simplified forms, so a model that
+/// answers a traditional sentence with simplified lexemes (or the reverse)
+/// still keeps the words it found. The word itself is returned exactly as the
+/// model wrote it: display never changes script under the archive's feet.
 fn words_in_sentence<'a>(text: &str, words: &'a [String]) -> (Vec<&'a str>, usize) {
+    let sentence_key = crate::lookup_key(text);
     let mut kept = Vec::with_capacity(words.len());
     let mut dropped = 0;
     for word in words {
-        if text.contains(word.as_str()) {
+        if sentence_key.contains(crate::lookup_key(word).as_ref()) {
             kept.push(word.as_str());
         } else {
             dropped += 1;
@@ -229,5 +235,33 @@ mod tests {
         let (kept, dropped) = words_in_sentence(text, &words);
         assert_eq!(kept.len(), 3);
         assert_eq!(dropped, 0);
+    }
+
+    /// A model that answers a traditional sentence with simplified lexemes is
+    /// still describing the same words. Before the fold this dropped every
+    /// word and the paste produced sentences with no cards.
+    #[test]
+    fn keeps_words_a_model_answers_in_the_other_script() {
+        let text = "這個學生說他學習中國的語言和詞彙。";
+        let words = [
+            "这个", "学生", "说", "他", "学习", "中国", "的", "语言", "和", "词汇",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let (kept, dropped) = words_in_sentence(text, &words);
+        assert_eq!(kept, words);
+        assert_eq!(dropped, 0);
+    }
+
+    #[test]
+    fn the_original_script_is_what_survives_the_fold() {
+        let text = "這個學生說他學習中國的語言和詞彙。";
+        let words = [
+            "這個", "學生", "說", "他", "學習", "中國", "的", "語言", "和", "詞彙",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let (kept, _) = words_in_sentence(text, &words);
+        assert_eq!(kept, words);
     }
 }

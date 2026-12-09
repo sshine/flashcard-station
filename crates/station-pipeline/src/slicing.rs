@@ -127,12 +127,39 @@ fn split_long_line(
     }
 }
 
+/// True when `text` has a Han character in any of the CJK blocks.
+///
+/// The question the slicer asks is coarse — "is there anything here to index?"
+/// — so the exact block or extension does not matter; what matters is that an
+/// English-only chunk is not mistaken for a reply that lost its sentences.
+pub(crate) fn contains_han(text: &str) -> bool {
+    text.chars().any(|character| {
+        matches!(character,
+            '\u{3400}'..='\u{4DBF}'   // CJK Unified Ideographs Extension A
+            | '\u{4E00}'..='\u{9FFF}' // CJK Unified Ideographs
+            | '\u{F900}'..='\u{FAFF}' // CJK Compatibility Ideographs
+            | '\u{20000}'..='\u{2A6DF}' // Extension B
+            | '\u{2A700}'..='\u{2B73F}' // Extension C
+            | '\u{2B740}'..='\u{2B81F}' // Extension D
+            | '\u{2B820}'..='\u{2CEAF}' // Extension E
+            | '\u{2CEB0}'..='\u{2EBEF}' // Extension F
+            | '\u{30000}'..='\u{3134F}' // Extension G
+            | '\u{31350}'..='\u{323AF}' // Extension H
+        )
+    })
+}
+
 /// Merges the replies of several chunks into one dump.
 ///
 /// Sentences are deduplicated by their text across all chunks, which is what
 /// keeps a repeated subtitle line from being indexed (and its words from
 /// being looked up) twice. Words are not deduplicated here: the archive keys
 /// its dictionary on hanzi, so one word has one row however often it occurs.
+///
+/// A sentence with no Han characters is not material for this service; it is
+/// dropped even when the model included it in an otherwise Chinese chunk. The
+/// dump is Chinese only, so a pure-English line neither becomes a sentence nor
+/// makes an English-only paste look Chinese.
 #[derive(Default)]
 pub(crate) struct SliceMerge {
     any_chinese: bool,
@@ -145,8 +172,11 @@ impl SliceMerge {
         if !parsed.contains_chinese {
             return;
         }
-        self.any_chinese = true;
         for sentence in parsed.sentences {
+            if !contains_han(&sentence.text) {
+                continue;
+            }
+            self.any_chinese = true;
             if self.seen.insert(sentence.text.clone()) {
                 self.sentences.push(SlicedSentence {
                     text: sentence.text,
@@ -326,6 +356,47 @@ mod tests {
     fn every_chunk_agreeing_on_no_chinese_is_not_chinese() {
         let reply: SlicedReply =
             serde_json::from_str(r#"{"contains_chinese": false, "sentences": []}"#).expect("reply");
+        let mut merge = SliceMerge::default();
+        merge.add(reply);
+        assert!(matches!(merge.finish(), SliceOutcome::NotChinese));
+    }
+
+    #[test]
+    fn contains_han_tells_a_chinese_chunk_from_an_english_one() {
+        assert!(contains_han("今天天氣很好"));
+        assert!(contains_han("Traditional 這個 too"));
+        // The extensions are Chinese as well, not only the basic block.
+        assert!(contains_han("\u{3400}"));
+        assert!(!contains_han("Hello, world."));
+        assert!(!contains_han("123 – punctuation!"));
+    }
+
+    #[test]
+    fn english_sentences_in_a_chinese_chunk_are_not_indexed() {
+        let reply: SlicedReply = serde_json::from_str(
+            r#"{"contains_chinese": true, "sentences": [
+                {"text": "這個學生說，他學習中國的語言。", "words": ["這個", "學生", "說", "他", "學習", "中國", "的", "語言"]},
+                {"text": "This is the English narration.", "words": []}
+            ]}"#,
+        )
+        .expect("reply");
+        let mut merge = SliceMerge::default();
+        merge.add(reply);
+        let SliceOutcome::Chinese(dump) = merge.finish() else {
+            panic!("Chinese expected");
+        };
+        assert_eq!(dump.sentences.len(), 1);
+        assert_eq!(dump.sentences[0].text, "這個學生說，他學習中國的語言。");
+    }
+
+    #[test]
+    fn an_all_english_reply_does_not_make_the_paste_chinese() {
+        let reply: SlicedReply = serde_json::from_str(
+            r#"{"contains_chinese": true, "sentences": [
+                {"text": "This is the English narration.", "words": []}
+            ]}"#,
+        )
+        .expect("reply");
         let mut merge = SliceMerge::default();
         merge.add(reply);
         assert!(matches!(merge.finish(), SliceOutcome::NotChinese));

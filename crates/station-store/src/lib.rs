@@ -15,6 +15,7 @@ mod ingest;
 mod jobs;
 mod model;
 mod projects;
+mod script;
 mod statistics;
 mod training;
 mod tutor;
@@ -34,6 +35,7 @@ pub use projects::{
     DEFAULT_PROJECT_NAME, create_project, delete_project, list_projects, project_by_id,
     project_by_name, rename_project,
 };
+pub use script::lookup_key;
 pub use training::{ReviewOutcome, TrainingStats, due_cards, new_words, review_word, stats};
 pub use tutor::{
     HskBucket, hsk_histogram, project_sentences, project_words, sentence_count, word_count,
