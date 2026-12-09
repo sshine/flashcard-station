@@ -56,10 +56,13 @@ test("a paste job survives leaving the screen and finishes", async ({ context, p
     // Return: the screen rejoins a running job, or — if it finished while the
     // screen was away — resets and lists the load in the history.
     await page.goto("/app#paste");
+    // A running job and the history list can both be on screen; either is a
+    // valid place to rejoin, so do not let Playwright's strict mode require
+    // exactly one of them.
     await expect(
-      page.locator(".log .active").or(page.locator(".loads")),
+      page.locator(".log .active").or(page.locator(".loads")).first(),
     ).toBeVisible({ timeout: 15_000 });
-    if (await page.locator(".log .active").isVisible()) {
+    if (await page.locator(".log .active").first().isVisible()) {
       await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
         timeout: 120_000,
       });
