@@ -167,7 +167,11 @@ mod tests {
             pool: sqlx::postgres::PgPoolOptions::new()
                 .connect_lazy("postgres://nobody@127.0.0.1:1/station")
                 .expect("lazy pool"),
-            llm: station_pipeline::Llm::from_env("test-model").expect("llm"),
+            llm: station_pipeline::Llm::from_env(
+                "test-model",
+                station_pipeline::DEFAULT_LLM_MAX_TOKENS,
+            )
+            .expect("llm"),
             scheduler: station_srs::Scheduler::new(station_srs::Parameters::fsrs6(), 0.9)
                 .expect("scheduler"),
             config: Config {

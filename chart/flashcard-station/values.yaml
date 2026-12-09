@@ -43,6 +43,12 @@ llm:
   # `just live-test` runs the deployment's exact pair — this name and the
   # key from the keyring — before a release ships.
   model: deepseek-v4.1-flash
+  # The most output tokens one answer may take: the model's own ceiling on
+  # OpenCode Go, so it moves with `model` above (`deepseek-v4.1-flash` allows
+  # 384,000; a model with a smaller limit needs this lowered). Without it the
+  # gateway applies 8,192 and a paste's sentence-and-word JSON is cut off
+  # mid-string.
+  maxTokens: 384000
   # Secret holding the gateway key, under `apiKeyKey`.
   existingSecret: ""
   apiKeyKey: api-key

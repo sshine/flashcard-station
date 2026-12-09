@@ -26,7 +26,9 @@
 
 pub mod prompts;
 
-use std::collections::HashSet;
+mod slicing;
+
+use std::collections::VecDeque;
 
 use chrono::Utc;
 use serde::Deserialize;
@@ -38,9 +40,10 @@ use rig_core::driver::Model;
 use rig_core::providers::openai::wire::Chat;
 use rig_core::providers::opencode;
 
+use slicing::SliceMerge;
 use station_store::{
-    IngestCounts, SlicedDump, SlicedSentence, TrainingStats, index_dump, stats,
-    update_word_dictionary, words_without_dictionary,
+    IngestCounts, SlicedDump, TrainingStats, index_dump, stats, update_word_dictionary,
+    words_without_dictionary,
 };
 
 /// The largest paste the pipeline will take in one piece.
@@ -59,19 +62,37 @@ pub const ENRICH_BATCH: usize = 50;
 /// stopped, so a big dump does not have to finish in one sitting.
 pub const ENRICH_CAP_PER_INGEST: u64 = 500;
 
+/// How many output tokens one gateway answer may take unless the deployment
+/// says otherwise.
+///
+/// This is the model's own ceiling on OpenCode Go, not a gateway constant:
+/// `deepseek-v4.1-flash` allows 384,000 output tokens. It moves with the
+/// model, so a deployment that switches models sets the chart's
+/// `llm.maxTokens` to the new model's limit. Without an explicit cap the
+/// gateway applies 8,192, which a paste of a few thousand characters
+/// overruns: the JSON ends mid-string and no longer parses.
+pub const DEFAULT_LLM_MAX_TOKENS: u64 = 384_000;
+
 /// The gateway, as the pipeline sees it: one model, reached through
 /// OpenCode Go.
 #[derive(Clone)]
 pub struct Llm {
     model: Model<Chat>,
+    max_tokens: u64,
 }
 
 impl Llm {
     /// From `OPENCODE_API_KEY` (and `OPENCODE_GO_BASE_URL`, when it is not
-    /// the public gateway), answering as `model`.
-    pub fn from_env(model: &str) -> Result<Self, PipelineError> {
+    /// the public gateway), answering as `model` with at most `max_tokens`
+    /// of output.
+    ///
+    /// The cap is the caller's, not rig's: without it the gateway applies a
+    /// small default (8,192 on OpenCode Go), and a paste whose JSON runs
+    /// longer is cut off mid-string rather than answered.
+    pub fn from_env(model: &str, max_tokens: u64) -> Result<Self, PipelineError> {
         Ok(Llm {
             model: opencode::go_from_env()?.chat(model),
+            max_tokens,
         })
     }
 
@@ -89,11 +110,26 @@ impl Llm {
         let mut request = CompletionRequest::new(user)
             .preamble(system)
             .temperature(0.0)
+            .max_tokens(self.max_tokens)
             .additional_params(serde_json::json!({ "reasoning_effort": "none" }));
         // The gateway routes a conversation's turns together by this key; one
         // fresh key per call is one conversation per question.
         request.options.cache_key = Some(Uuid::new_v4().to_string());
         let response = self.model.call(request).await?;
+        let finish = response.finish_reason();
+        tracing::debug!(
+            ?finish,
+            usage = ?response.usage,
+            max_tokens = self.max_tokens,
+            "the gateway answered"
+        );
+        if matches!(finish, Some(rig_core::completion::FinishReason::Length)) {
+            tracing::warn!(
+                max_tokens = self.max_tokens,
+                output_tokens = response.usage.output_tokens,
+                "the model's reply hit the output-token cap and is truncated"
+            );
+        }
         let text = response
             .choice
             .into_iter()
@@ -146,8 +182,20 @@ pub enum PipelineError {
     #[error("the database: {0}")]
     Store(#[from] station_store::StoreError),
 
-    #[error("the model's reply was not the JSON asked for: {excerpt}")]
-    Unparseable { excerpt: String },
+    #[error(
+        "the model's reply was not the JSON asked for ({reason}); \
+         it starts {head:?} and ends {tail:?}"
+    )]
+    Unparseable {
+        /// The JSON parser's own objection, which says whether the reply was
+        /// truncated (`EOF while parsing`) or malformed.
+        reason: String,
+        /// The first 200 characters, where the prompt and shape usually show.
+        head: String,
+        /// The last 200 characters, which is where a reply that ran out of
+        /// output budget stops mid-string.
+        tail: String,
+    },
 }
 
 impl From<rig_core::error::ProviderError> for PipelineError {
@@ -239,28 +287,124 @@ pub enum SliceOutcome {
     NotChinese,
 }
 
+/// How many repair rounds one chunk gets before the pipeline gives up.
+///
+/// A repair re-asks only for the input the recovered sentences did not cover,
+/// so every round is strictly shorter; this bounds a model that keeps
+/// truncating at the same place instead of letting the loop run forever.
+const SLICE_REPAIR_ATTEMPTS: usize = 8;
+
 /// The universal prompt's first half: classify, and if there is Chinese,
 /// segment it into sentences and cut each into its words.
+///
+/// The paste is split into pieces sized by the measured growth of the reply
+/// (see the `slicing` module), each piece is asked for on its own, and the
+/// replies are merged: identical sentences are kept once, so a repeated line
+/// is not indexed or dictionary-looked-up twice. A reply that still runs out
+/// of output keeps its complete sentences and re-asks for the uncovered tail.
 pub async fn slice_and_dice(llm: &Llm, text: &str) -> Result<SliceOutcome, PipelineError> {
-    let reply = llm.ask(prompts::SLICE_AND_DICE, text).await?;
-    let parsed: SlicedReply = parse_json(&reply)?;
+    let mut merge = SliceMerge::default();
+    let mut pending: VecDeque<(String, usize)> = slicing::chunks(text)
+        .into_iter()
+        .map(|chunk| (chunk.to_owned(), 0))
+        .collect();
 
-    if !parsed.contains_chinese {
-        return Ok(SliceOutcome::NotChinese);
-    }
+    while let Some((chunk, repairs)) = pending.pop_front() {
+        let reply = llm.ask(prompts::SLICE_AND_DICE, &chunk).await?;
 
-    // The same subtitle line can repeat; the archive keeps one of each.
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut sentences = Vec::new();
-    for sentence in parsed.sentences {
-        if seen.insert(sentence.text.clone()) {
-            sentences.push(SlicedSentence {
-                text: sentence.text,
-                words: sentence.words,
-            });
+        let parsed = match slicing::parse_or_repair(&reply) {
+            Ok(Some(parsed)) => parsed,
+            Ok(None) => {
+                // Nothing complete was in the reply, so there is no prefix to
+                // trust; halve the chunk and ask again.
+                let pieces = halves(&chunk);
+                if repairs >= SLICE_REPAIR_ATTEMPTS || pieces.len() < 2 {
+                    return Err(truncated_error(
+                        &reply,
+                        "EOF while parsing, and no complete sentence object survived",
+                    ));
+                }
+                for piece in pieces.into_iter().rev() {
+                    pending.push_front((piece, repairs + 1));
+                }
+                continue;
+            }
+            Err(err) => return Err(err),
+        };
+
+        let resume = slicing::resume_offset(&chunk, &parsed.sentences);
+        let recovered_sentences = parsed.sentences.len();
+        let recovered_words: usize = parsed.sentences.iter().map(|s| s.words.len()).sum();
+        let tail = &chunk[resume..];
+
+        if tail.trim().is_empty() {
+            merge.add(parsed);
+            continue;
         }
+        if resume == 0 {
+            // The recovered sentences were not found in the input, so there is
+            // no safe place to resume from. Retry the chunk in smaller pieces
+            // rather than re-asking the same text forever.
+            let pieces = halves(&chunk);
+            if repairs >= SLICE_REPAIR_ATTEMPTS || pieces.len() < 2 {
+                return Err(truncated_error(
+                    &reply,
+                    "the recovered sentences did not match the chunk",
+                ));
+            }
+            for piece in pieces.into_iter().rev() {
+                pending.push_front((piece, repairs + 1));
+            }
+            continue;
+        }
+        if repairs >= SLICE_REPAIR_ATTEMPTS {
+            return Err(truncated_error(
+                &reply,
+                "the model kept truncating; the remainder still needs asking",
+            ));
+        }
+
+        tracing::warn!(
+            recovered_sentences,
+            recovered_words,
+            resumed_chars = tail.chars().count(),
+            resumed_lines = tail.lines().count(),
+            "the model's reply was truncated; kept its complete sentences and will re-ask for the remainder"
+        );
+        merge.add(parsed);
+        pending.push_front((tail.to_owned(), repairs + 1));
     }
-    Ok(SliceOutcome::Chinese(SlicedDump { sentences }))
+
+    Ok(merge.finish())
+}
+
+/// The error a repair path reports when it cannot finish the job.
+fn truncated_error(reply: &str, reason: &str) -> PipelineError {
+    PipelineError::Unparseable {
+        reason: reason.to_owned(),
+        head: reply.chars().take(200).collect(),
+        tail: reply
+            .chars()
+            .rev()
+            .take(200)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect(),
+    }
+}
+
+/// Halves a chunk for a retry, on line boundaries where [`slicing::chunks_with`]
+/// can find them. An input too short to split returns no pieces.
+fn halves(chunk: &str) -> Vec<String> {
+    let half = chunk.chars().count() / 2;
+    if half == 0 {
+        return Vec::new();
+    }
+    slicing::chunks_with(chunk, half)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The enrichment phase: every word in the dictionary without pinyin, looked
@@ -319,20 +463,6 @@ pub async fn enrich_missing(
     Ok(total)
 }
 
-/// The universal prompt's reply, as asked for.
-#[derive(Debug, Deserialize)]
-struct SlicedReply {
-    contains_chinese: bool,
-    #[serde(default)]
-    sentences: Vec<SlicedSentenceRaw>,
-}
-
-#[derive(Debug, Deserialize)]
-struct SlicedSentenceRaw {
-    text: String,
-    words: Vec<String>,
-}
-
 /// One dictionary lookup's reply entry.
 #[derive(Debug, Deserialize)]
 struct DictEntry {
@@ -343,17 +473,31 @@ struct DictEntry {
     hsk_level: Option<u8>,
 }
 
-/// Parses a model reply as JSON, forgiving the one thing models reliably do
-/// wrong: wrapping the object in a Markdown code fence.
+/// Strips the one thing models reliably do wrong: wrapping the object in a
+/// Markdown code fence. A truncated reply has no closing fence, so one is
+/// optional.
+pub(crate) fn without_fence(reply: &str) -> &str {
+    reply
+        .strip_prefix("```json")
+        .or_else(|| reply.strip_prefix("```"))
+        .map(|body| body.strip_suffix("```").unwrap_or(body))
+        .unwrap_or(reply)
+}
+
+/// Parses a model reply as JSON, forgiving a Markdown code fence.
 fn parse_json<T: serde::de::DeserializeOwned>(reply: &str) -> Result<T, PipelineError> {
     let trimmed = reply.trim();
-    let without_fence = trimmed
-        .strip_prefix("```json")
-        .or_else(|| trimmed.strip_prefix("```"))
-        .map(|body| body.strip_suffix("```").unwrap_or(body))
-        .unwrap_or(trimmed);
-    serde_json::from_str(without_fence).map_err(|_| PipelineError::Unparseable {
-        excerpt: trimmed.chars().take(200).collect(),
+    serde_json::from_str(without_fence(trimmed)).map_err(|err| PipelineError::Unparseable {
+        reason: err.to_string(),
+        head: trimmed.chars().take(200).collect(),
+        tail: trimmed
+            .chars()
+            .rev()
+            .take(200)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect(),
     })
 }
 
@@ -362,6 +506,7 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+    use crate::slicing::SlicedReply;
 
     #[test]
     fn a_fenced_reply_still_parses() {
@@ -372,12 +517,30 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_that_is_not_json_names_the_excerpt() {
+    fn a_reply_that_is_not_json_names_the_reason_and_both_ends() {
         let err = parse_json::<SlicedReply>("很高兴认识你！").expect_err("not JSON");
-        let PipelineError::Unparseable { excerpt } = err else {
+        let PipelineError::Unparseable { reason, head, tail } = err else {
             panic!("wrong error: {err:?}");
         };
-        assert_eq!(excerpt, "很高兴认识你！");
+        assert!(reason.contains("expected value"), "{reason}");
+        assert_eq!(head, "很高兴认识你！");
+        assert_eq!(tail, "很高兴认识你！");
+    }
+
+    #[test]
+    fn a_truncated_reply_says_where_it_stopped() {
+        // The shape that exposed an 8,192-token default: a JSON string that
+        // ends mid-sentence, with the parser's EOF as the only clue.
+        let mut reply = String::from(
+            r#"{"contains_chinese": true, "sentences": [{"text": "你的表裡有文明", "words": ["你", "的", "表", "裡", "有", "文明"]}, {"text": "意思有點接近", "words": ["#,
+        );
+        reply.push('"');
+        let err = parse_json::<SlicedReply>(&reply).expect_err("truncated JSON");
+        let PipelineError::Unparseable { reason, tail, .. } = err else {
+            panic!("wrong error: {err:?}");
+        };
+        assert!(reason.contains("EOF"), "{reason}");
+        assert!(tail.ends_with("\"words\": [\""), "{tail:?}");
     }
 
     #[test]

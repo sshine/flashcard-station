@@ -92,8 +92,10 @@ live-test:
     key=$(secretspec get STATION_LLM_TOKEN --provider keyring \
         --reason "run the live gateway test with my own key")
     model=$(yq '.llm.model' chart/flashcard-station/values.yaml)
+    # One at a time: these call the real gateway, and parallel tests make a
+    # rate-limited reply look like a chunking or repair failure.
     OPENCODE_API_KEY="$key" STATION_LIVE_MODEL="$model" \
-        cargo test -p station-pipeline --test live -- --ignored --nocapture
+        cargo test -p station-pipeline --test live -- --ignored --nocapture --test-threads=1
 
 # Build release
 build:

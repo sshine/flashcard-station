@@ -123,6 +123,17 @@ pub struct ServeArgs {
     )]
     pub llm_model: String,
 
+    /// The most output tokens one gateway answer may take: the model's own
+    /// ceiling on OpenCode Go, which moves with the model. The gateway's
+    /// default is 8,192, which a paste's sentence-and-word JSON overruns and
+    /// is then cut off mid-string; the chart's `llm.maxTokens` sets this.
+    #[arg(
+        long,
+        env = "STATION_LLM_MAX_TOKENS",
+        default_value_t = station_pipeline::DEFAULT_LLM_MAX_TOKENS
+    )]
+    pub llm_max_tokens: u64,
+
     /// The FSRS scheduler's requested retention: the odds of recall a card
     /// is scheduled to still have when it next comes up.
     #[arg(long, env = "STATION_DESIRED_RETENTION", default_value_t = 0.9)]
@@ -252,8 +263,13 @@ mod tests {
             "--base-url=https://chinese.shine.town",
             "--static-root=/usr/share/flashcard-station",
             "--llm-model=deepseek-v4.1-flash-1070",
+            "--llm-max-tokens=384000",
         ])
         .expect("the chart's arguments should parse");
+        let Command::Serve(serve) = args.command else {
+            panic!("the chart renders the serve command");
+        };
+        assert_eq!(serve.llm_max_tokens, 384_000);
         assert!(!args.check_config);
     }
 

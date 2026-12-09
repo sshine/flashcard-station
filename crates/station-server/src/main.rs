@@ -101,7 +101,7 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
     // The gateway's key comes from the environment rig reads; failing here,
     // at startup, is a deployment missing its secret, and saying so is
     // clearer than failing at the first paste.
-    let llm = station_pipeline::Llm::from_env(&args.llm_model)?;
+    let llm = station_pipeline::Llm::from_env(&args.llm_model, args.llm_max_tokens)?;
 
     let session_key = session_key(args)?;
     let client_secret = match &args.oidc.client_secret_file {
