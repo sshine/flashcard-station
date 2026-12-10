@@ -3,6 +3,50 @@
 The PWA, the JSON API, and the agent-tutor pages for chinese.shine.town.
 `CLAUDE.md` describes the workspace, the checks, and the code layout.
 
+## Issue tracking
+
+This repository uses GitHub Issues on `sshine/flashcard-station` as its task
+tracker. The code and issues live on GitHub; images are pushed from this
+machine to the registry the chart names.
+
+- Use `gh` for all issue work: `gh issue list`, `gh issue view`, `gh issue create`,
+  `gh issue comment`, `gh issue close`.
+- One issue per action item. Use the repository's existing labels — `bug`,
+  `enhancement`, `documentation`, `question` — and do not invent new labels.
+- Record the plan in issues, not in a separate plan document.
+- Close an issue when its acceptance criteria are met, with a comment that names
+  the commit or command that proves it. If only part is done, comment with what
+  remains and leave it open.
+- Always pass `-R sshine/flashcard-station` or run from this repository.
+
+## Git workflow
+
+- No pull requests. Commit and push directly to `main`.
+- Use conventional commit messages: `feat(scope): ...`, `fix(scope): ...`,
+  `docs(scope): ...`, `chore(scope): ...`. Keep the subject short and use bullets
+  in the body for the why.
+- Before pushing, rebase on `origin/main` and push with `git push origin HEAD:main`.
+  On a non-fast-forward, fetch and rebase again. Never force-push.
+- Keep one logical change per commit.
+
+## Commands and hooks
+
+- This is a dendritic Nix flake. Enter the devshell with `nix develop`, or run a
+  command that is not on `PATH` as `nix develop -c <command>`.
+- `just ci` is the offline gate: tests, clippy, treefmt, and the committed sqlx
+  cache. Nothing in it needs a database, a key, or a network. Run it before
+  claiming something builds.
+- `pre-commit` runs treefmt (nixfmt, rustfmt from the pinned toolchain, taplo,
+  mdformat, yamlfmt, and prettier for CSS/JS/JSON) and betterleaks;
+  `commit-msg` enforces conventional commits; `pre-push` runs deadnix, clippy
+  for both the host workspace and `station-app` on wasm, the lock check, and
+  the offline sqlx check.
+- Never bypass hooks: no `--no-verify`, no uninstalling them, no rewriting the
+  hook config to get a commit through. Fix the cause and commit again.
+- If a hook reports a formatting change, review it and include it in the commit.
+- A query changed without `just db-up && just sqlx-prepare` is a broken build,
+  not a review comment. `just sqlx-check` verifies the committed cache.
+
 ## Releasing: push the image yourself
 
 **CI does not build or push anything.** The Forgejo workflows are not wired
