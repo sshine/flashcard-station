@@ -20,7 +20,8 @@ test.beforeEach(async ({ context }) => {
 
 async function startPaste(page: import("@playwright/test").Page) {
   await page.goto("/app#paste");
-  await expect(page.locator(".paste select option").first()).toBeAttached();
+  await expect(page.locator(".project-choice").first()).toBeVisible();
+  await page.locator(".project-choice", { hasText: "Main" }).click();
   await page.fill(".paste textarea", TEXT);
   await page.getByRole("button", { name: "Feed it" }).click();
   await expect(page.locator(".log .active")).toBeVisible();
@@ -59,7 +60,7 @@ test("a running paste can be cancelled", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Feed it" })).toBeEnabled();
 });
 
-test("a paste lands in the project the dropdown names, and its words are trainable", async ({
+test("a paste lands in the project the picker names, and its words are trainable", async ({
   context,
   page,
 }) => {
@@ -70,8 +71,8 @@ test("a paste lands in the project the dropdown names, and its words are trainab
   const project = (await created.json()) as { id: string };
 
   await page.goto("/app#paste");
-  await expect(page.locator(".paste select option").first()).toBeAttached();
-  await page.selectOption(".paste select", project.id);
+  await expect(page.locator(".project-choice").first()).toBeVisible();
+  await page.locator(".project-choice", { hasText: "Second" }).click();
   await page.fill(".paste textarea", TEXT);
   await page.getByRole("button", { name: "Feed it" }).click();
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
@@ -98,18 +99,17 @@ test("a paste lands in the project the dropdown names, and its words are trainab
   expect(queue.new.length + queue.due.length).toBeGreaterThan(0);
 });
 
-test("the project survives a visit, and a finished load moves to the history", async ({
+test("the project is never preselected, and a finished load moves to the history", async ({
   context,
   page,
 }) => {
-  const created = await context.request.post(`${BASE}/api/projects`, {
+  await context.request.post(`${BASE}/api/projects`, {
     data: { name: "Second" },
   });
-  const project = (await created.json()) as { id: string };
 
   await page.goto("/app#paste");
-  await expect(page.locator(".paste select option").first()).toBeAttached();
-  await page.selectOption(".paste select", project.id);
+  await expect(page.locator(".project-choice").first()).toBeVisible();
+  await page.locator(".project-choice", { hasText: "Second" }).click();
   await page.fill(".paste textarea", TEXT);
   await page.getByRole("button", { name: "Feed it" }).click();
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
@@ -120,11 +120,13 @@ test("the project survives a visit, and a finished load moves to the history", a
   await page.goto("/app#settings");
   await expect(page.locator(".settings")).toBeVisible();
   await page.goto("/app#paste");
-  await expect(page.getByRole("button", { name: "Feed it" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pick a project" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pick a project" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Done" })).toHaveCount(0);
 
-  // The dropdown remembers the project, and the load is in the history.
-  await expect(page.locator(".paste select")).toHaveValue(project.id);
+  // Nothing is preselected: the last choice was a convenience, not a default,
+  // and the load is in the history.
+  await expect(page.locator('.project-choice[aria-pressed="true"]')).toHaveCount(0);
   await expect(page.locator(".loads")).toContainText("Indexed");
 });
 

@@ -5,8 +5,12 @@
 // session key, and plain HTTP so the browser may hold the session cookie.
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 8081;
-const BASE_URL = `http://127.0.0.1:${PORT}`;
+// The defaults are what `just serve-e2e` starts. A worktree running beside
+// another points both at its own throwaway server, which Playwright then
+// reuses instead of starting a second one on the same ports.
+const BASE_URL = process.env.STATION_E2E_BASE_URL ?? "http://127.0.0.1:8081";
+const HEALTH_URL =
+  process.env.STATION_E2E_HEALTH_URL ?? "http://127.0.0.1:8082/healthz";
 
 export default defineConfig({
   testDir: "./tests",
@@ -39,7 +43,7 @@ export default defineConfig({
     cwd: "..",
     // The health listener is up as soon as the database is migrated; the app
     // itself may still be seeding.
-    url: "http://127.0.0.1:8082/healthz",
+    url: HEALTH_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
     stdout: "pipe",

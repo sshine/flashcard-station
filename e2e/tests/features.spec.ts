@@ -16,12 +16,10 @@ test.beforeEach(async ({ context }) => {
   }
 });
 
-async function paste(page: Page, text = TEXT, projectId?: string) {
+async function paste(page: Page, text = TEXT, project = "Main") {
   await page.goto("/app#paste");
-  await expect(page.locator(".paste select option").first()).toBeAttached();
-  if (projectId) {
-    await page.selectOption(".paste select", projectId);
-  }
+  await expect(page.locator(".project-choice").first()).toBeVisible();
+  await page.locator(".project-choice", { hasText: project }).click();
   await page.fill(".paste textarea", text);
   await page.getByRole("button", { name: "Feed it" }).click();
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
@@ -55,7 +53,7 @@ test("a traditional paste indexes, enriches and trains", async ({
   });
   const project = (await created.json()) as { id: string };
   const traditional = "這個學生說，他學習中國的語言和詞彙。";
-  await paste(page, traditional, project.id);
+  await paste(page, traditional, "Traditional");
 
   await expect(page.locator(".loads .load-row").first()).toBeEnabled();
   await page.locator(".loads .load-row").first().click();

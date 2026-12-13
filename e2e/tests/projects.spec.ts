@@ -48,10 +48,13 @@ test("creating a project shows it at once", async ({ page }) => {
   await expect(page.locator(".project-row").last()).toContainText("E2E project");
 });
 
-test("the paste screen offers the projects", async ({ page }) => {
+test("the paste screen offers the projects and preselects none", async ({ page }) => {
   await start(page);
-  await expect(page.locator(".paste select option")).toHaveCount(1);
-  await expect(page.locator(".paste select option").first()).toContainText("Main");
+  await expect(page.locator(".project-choice")).toHaveCount(1);
+  await expect(page.locator(".project-choice").first()).toContainText("Main");
+  await expect(page.locator(".project-choice").first()).toContainText("words");
+  await expect(page.getByRole("button", { name: "Pick a project" })).toBeDisabled();
+  await expect(page.locator('.project-choice[aria-pressed="true"]')).toHaveCount(0);
 });
 
 test("every screen has a URL that follows it", async ({ page }) => {

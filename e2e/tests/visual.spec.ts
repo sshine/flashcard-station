@@ -9,6 +9,8 @@ import { BASE, sessionCookie } from "./session";
 
 const OUT = path.resolve(__dirname, "../../.playwright-mcp/visual");
 
+const TEXT = "我开始学习中文，并且每天练习阅读。";
+
 const sizes = [
   ["phone", { width: 390, height: 844 }],
   ["desktop", { width: 1440, height: 900 }],
@@ -37,9 +39,17 @@ test("the screens at phone and desktop sizes", async ({ page, context }) => {
 
     // A bare /app opens the paste screen, and the URL says so.
     await page.goto("/app");
-    await expect(page.locator(".paste select option").first()).toBeAttached();
+    await expect(page.locator(".project-choice").first()).toBeVisible();
     await expect(page).toHaveURL(/#paste$/);
     await page.screenshot({ path: `${OUT}/paste-${name}.png`, fullPage: true });
+
+    // The pressed state of the picker, which the screenshot above cannot show
+    // while nothing is chosen.
+    await page.locator(".project-choice").first().click();
+    await page.screenshot({
+      path: `${OUT}/paste-picked-${name}.png`,
+      fullPage: true,
+    });
 
     await page.goto("/app#settings");
     await expect(page.locator(".project-row").first()).toBeVisible();
@@ -89,4 +99,45 @@ test("the device sign-in page at phone and desktop sizes", async ({ browser }) =
     });
   }
   await context.close();
+});
+
+// The unload's two screens: the load page that marks and restores it, and the
+// loads list that marks the row. A screenshot is the only way to notice a
+// badge or a restore that overflows at phone width.
+test("an unloaded load and the loads list at phone and desktop sizes", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([sessionCookie()]);
+  await page.goto("/app#paste");
+  await expect(page.locator(".project-choice").first()).toBeVisible();
+  await page.locator(".project-choice").first().click();
+  await page.fill(".paste textarea", TEXT);
+  await page.getByRole("button", { name: "Feed it" }).click();
+  await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
+    timeout: 30_000,
+  });
+
+  await page.locator(".loads .load-row").first().click();
+  await page.getByRole("button", { name: "Unload" }).click();
+  await expect(page.locator(".badge.unloaded")).toBeVisible();
+  const loadUrl = page.url();
+
+  for (const [name, size] of sizes) {
+    await page.setViewportSize(size);
+
+    await page.goto(loadUrl);
+    await expect(page.locator(".badge.unloaded")).toBeVisible();
+    await page.screenshot({
+      path: `${OUT}/load-unloaded-${name}.png`,
+      fullPage: true,
+    });
+
+    await page.goto("/app#loads");
+    await expect(page.locator(".loads .badge.unloaded").first()).toBeVisible();
+    await page.screenshot({
+      path: `${OUT}/loads-unloaded-${name}.png`,
+      fullPage: true,
+    });
+  }
 });
