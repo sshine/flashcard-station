@@ -17,6 +17,31 @@ builds. The chart's flags are checked against the binary with
 `just chart-args-check`; a CLI flag renamed without the chart is a
 CrashLoopBackOff, and that check is what catches it before the push.
 
+`just ci` is offline. The tests that need a database — two owners, legacy
+adoption, cross-owner 404s, the shared dictionary cache — skip themselves
+unless `STATION_TEST_DATABASE_URL` is set. `just test-db` drops a throwaway
+database and runs them; `just e2e` exercises the same ownership rules over
+HTTP, with a session per fixture subject.
+
+## Multi-user
+
+Every row belongs to one account. `users` is keyed by the provider's `sub`;
+`projects.owner_id` and `words.owner_id` carry the owner downwards, with
+`UNIQUE (owner_id, name)` and `UNIQUE (owner_id, hanzi)`. The session body is
+`expiry:random-id:subject`, still HMAC-SHA256 over the whole body, and the
+guard resolves the subject into a `CurrentUser` (creating the account, its
+"Main" and adopting pre-migration data on first sight). Handlers pass its id
+to `station-store`, which filters every owned query; another owner's id is a
+`404`, never a `403`.
+
+`dictionary_cache` is the one deliberate exception: a global table of
+synthetic lookups keyed by hanzi, with no user, project, sentence or
+occurrence, so a word two people harvest is paid for once. Enrichment fills
+from it before asking the model and writes both the cache and the user's row.
+Migration `0005_multi_user` creates `users` and the cache, and gives the
+pre-existing archive to `legacy-owner`, which the first real login adopts
+exactly once.
+
 ## Releasing
 
 CI does not build. `just push` builds and pushes the image and the chart

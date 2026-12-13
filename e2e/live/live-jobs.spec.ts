@@ -15,7 +15,11 @@ function sessionCookie() {
   }
   const expiry = Math.floor(Date.now() / 1000) + 60 * 60;
   const id = randomBytes(16).toString("base64url");
-  const body = `${expiry}:${id}`;
+  // The live probe is its own account, not the operator's: the cookie names
+  // a subject the deployment has not seen, and the first request provisions
+  // an empty workspace for it. The project it creates is deleted afterwards.
+  const subject = process.env.LIVE_SUBJECT ?? "live-probe";
+  const body = `${expiry}:${id}:${subject}`;
   const signature = createHmac("sha256", key).update(body).digest("hex");
   return {
     name: "station_session",

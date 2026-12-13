@@ -36,6 +36,12 @@ machine to the registry the chart names.
 - `just ci` is the offline gate: tests, clippy, treefmt, and the committed sqlx
   cache. Nothing in it needs a database, a key, or a network. Run it before
   claiming something builds.
+- `just test-db` runs the tests that need a database (ownership, legacy
+  adoption, cross-owner 404s, the shared dictionary cache) against a throwaway
+  one; those tests skip themselves under `just ci`.
+- Every signed-in request resolves its provider subject to a `users` row and
+  is scoped to that owner. Never accept an owner id from the client, and never
+  answer another owner's id with anything but `NotFound`.
 - `pre-commit` runs treefmt (nixfmt, rustfmt from the pinned toolchain, taplo,
   mdformat, yamlfmt, and prettier for CSS/JS/JSON) and betterleaks;
   `commit-msg` enforces conventional commits; `pre-push` runs deadnix, clippy

@@ -10,6 +10,13 @@ looks up every word the dictionary does not have yet. The words become
 flashcards, scheduled by FSRS and rated the way Anki rates: Again, Hard,
 Good, Easy.
 
+Everyone who signs in has their own workspace: their projects, dumps,
+sentences, dictionary, cards and reviews. Two people may each have a "Main"
+and each harvest the same hanzi without seeing each other's row. What is
+shared is a synthetic lookup cache — pinyin, gloss, character class, HSK
+level — so the same word is paid for once while the dictionary stays
+personal.
+
 ## The pipeline
 
 One paste travels in phases, each announced as it finishes on the stream the
@@ -19,12 +26,14 @@ paste screen reads:
    is segmented into sentences and its words cut out as lexemes, subtitle
    numbering and timestamps ignored. A paste with no Chinese ends here.
 1. **Indexing** — the archive: the dump lands under a project, sentences as
-   lines, words into a dictionary shared across every project, and one
-   occurrence row per word linking it back to the sentence, the dump and the
-   project it came from.
-1. **Enrichment** — every word the dictionary holds without pinyin is looked
-   up in batches: pinyin, a short gloss, its character class, its HSK level.
-   Only the missing ones; the dictionary never pays twice for a word.
+   lines, words into the signed-in person's dictionary, and one occurrence
+   row per word linking it back to the sentence, the dump and the project it
+   came from.
+1. **Enrichment** — every word the dictionary holds without pinyin is
+   satisfied from the shared lookup cache where possible, and the rest are
+   looked up in batches: pinyin, a short gloss, its character class, its HSK
+   level. The answer fills the person's word row and the cache, so the same
+   word is never paid for twice — by them or by anybody else.
 1. **The report** — what the paste did, in one line.
 
 A word only becomes a card when a training session first shows it, so
@@ -39,12 +48,15 @@ indexing a movie does not flood the deck with its whole vocabulary.
   the settings (show pinyin / show definition).
 - `/agents`, `/agents/{project}` — the agent-tutor pages: unstyled plain
   HTML, written for a language model with web search that arrives looking
-  for a job. The first page makes it a tutor and lists the projects; the
-  second is its operating manual for one project: the HSK rules, the
-  project's vocabulary and its sentences.
+  for a job. The first page makes it a tutor and lists the signed-in
+  person's projects; the second is its operating manual for one of them: the
+  HSK rules, the project's vocabulary and its sentences. Both sit behind the
+  session: they quote one person's vocabulary.
 
-The app sits behind OIDC (the cluster's Zitadel); the front page and the
-agent pages stay public.
+The app and the agent pages sit behind OIDC (the cluster's Zitadel); the
+front page stays public. A session is a signed `expiry:random-id:subject`
+cookie; the subject is the provider's `sub`, and it is what every request's
+owner is resolved from.
 
 ## The crates
 
@@ -89,6 +101,7 @@ and the frontend's build wires its wasm up with a pinned `wasm-bindgen`.
 $ nix develop        # direnv: use flake
 $ just db-up          # a throwaway Postgres on :5433
 $ just ci            # everything the hooks check
+$ just test-db       # the owner, adoption and cache tests, on a database
 $ just run           # serve against the local database
 ```
 
