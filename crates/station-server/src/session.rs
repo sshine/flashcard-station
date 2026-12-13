@@ -78,7 +78,7 @@ pub fn signed_in(headers: &HeaderMap, key: &[u8; 32]) -> bool {
         .filter_map(|value| value.to_str().ok())
         .flat_map(|header| header.split(';'))
         .filter_map(|pair| cookie::Cookie::parse_encoded(pair.trim()).ok())
-        .any(|cookie| cookie.name() == SESSION_COOKIE && verify(key, cookie.value()))
+        .any(|cookie| cookie.name() == SESSION_COOKIE && verify(key, cookie.value()).is_some())
 }
 
 /// An HMAC of `body`, hex-encoded: no timing side channel, because
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn a_request_carrying_a_minted_cookie_is_signed_in() {
         let key = [7u8; 32];
-        let value = mint(&key, 30);
+        let value = mint(&key, 30, "user-42");
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
