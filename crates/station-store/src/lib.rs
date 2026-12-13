@@ -76,7 +76,8 @@ pub use training::{
     review_word, stats,
 };
 pub use tutor::{
-    HskBucket, hsk_histogram, project_sentences, project_words, sentence_count, word_count,
+    HskBucket, StruggledWord, hsk_histogram, project_sentences, project_words, sentence_count,
+    struggled_words, word_count,
 };
 pub use users::LEGACY_SUBJECT;
 pub use users::{User, resolve_user, sign_in, user_by_subject};

@@ -88,6 +88,8 @@ spec:
             - --max-due-cards={{ int64 .Values.training.maxDueCards }}
             - --tutor-sentences={{ int64 .Values.tutor.sentences }}
             - --tutor-words={{ int64 .Values.tutor.words }}
+            - --tutor-struggled-words={{ int64 .Values.tutor.struggledWords }}
+            - --tutor-struggled-days={{ int64 .Values.tutor.struggledDays }}
             - --oidc-issuer={{ .Values.oidc.issuer }}
             - --oidc-client-id={{ .Values.oidc.clientId }}
             # The session-cookie key, mounted below: a login should not die

@@ -81,10 +81,13 @@ training:
   maxNewCards: 10
   maxDueCards: 200
 
-# How much of the project the agent-tutor page quotes.
+# How much of the project the agent-tutor page quotes, and how many words its
+# "Words to emphasise" section draws from how many days of review history.
 tutor:
   sentences: 40
   words: 120
+  struggledWords: 12
+  struggledDays: 30
 
 logLevel: "station_server=info,station_pipeline=info,tower_http=warn"
 

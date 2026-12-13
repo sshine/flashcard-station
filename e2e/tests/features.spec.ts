@@ -118,6 +118,41 @@ test("a training set draws its histogram, and Keep going starts another", async 
   });
 });
 
+test("the agent page builds the conversation around words rated Again", async ({
+  page,
+  context,
+}) => {
+  await paste(page);
+  await page.goto("/app#projects");
+  await page.getByRole("button", { name: /Main/ }).click();
+  await expect(page.locator(".card3d")).toBeVisible();
+
+  // One real self-assessment, waited for so the page reads it afterwards.
+  const reviewed = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/projects/") &&
+      response.url().endsWith("/review") &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Again", exact: true }).click();
+  expect((await reviewed).status()).toBe(200);
+
+  const agentPage = await context.request.get(`${BASE}/agents/Main`);
+  expect(agentPage.status()).toBe(200);
+  const html = await agentPage.text();
+  expect(html).toContain("Words to emphasise in this conversation");
+  expect(html).toContain("Build two or three new sentences");
+  expect(html).toContain("Again 1 in the last 30 days");
+  // Still the material it was before; the section is additive.
+  expect(html).toContain("This project's vocabulary");
+
+  // A project with no reviews renders without the section.
+  await context.request.post(`${BASE}/api/projects`, { data: { name: "Calm" } });
+  const calm = await context.request.get(`${BASE}/agents/Calm`);
+  expect(calm.status()).toBe(200);
+  expect(await calm.text()).not.toContain("Words to emphasise");
+});
+
 test("an empty project says there are no incoming words, with a paste button", async ({
   page,
   context,

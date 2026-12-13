@@ -147,6 +147,8 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
             srs_algorithm,
             tutor_sentences: args.tutor_sentences,
             tutor_words: args.tutor_words,
+            tutor_struggled_words: args.tutor_struggled_words,
+            tutor_struggled_days: args.tutor_struggled_days,
             agent_phrase_hours: args.agent_phrase_hours,
             oidc: provider,
         },

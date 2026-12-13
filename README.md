@@ -77,8 +77,9 @@ the words, cards and reviews stay for the restore.
   HTML, written for a language model with web search that arrives looking
   for a job. The first page makes it a tutor and lists the signed-in
   person's projects; the second is its operating manual for one of them: the
-  HSK rules, the project's vocabulary and its sentences. Both sit behind the
-  session: they quote one person's vocabulary.
+  HSK rules, the words recent Again and Hard reviews say to emphasise, the
+  project's vocabulary and its sentences. Both sit behind the session: they
+  quote one person's vocabulary.
 - `/auth/device` — sign in a second screen without a password: it shows a QR
   and a short code, a browser that is already signed in approves it, and the
   waiting browser receives its own session. Pending logins live in Postgres,

@@ -181,6 +181,15 @@ pub struct ServeArgs {
     #[arg(long, env = "STATION_TUTOR_WORDS", default_value_t = 120)]
     pub tutor_words: i64,
 
+    /// How many recently struggled words the agent-tutor page emphasises.
+    #[arg(long, env = "STATION_TUTOR_STRUGGLED_WORDS", default_value_t = 12)]
+    pub tutor_struggled_words: i64,
+
+    /// How many days back the agent-tutor page looks for Again and Hard
+    /// reviews.
+    #[arg(long, env = "STATION_TUTOR_STRUGGLED_DAYS", default_value_t = 30)]
+    pub tutor_struggled_days: i64,
+
     /// How many hours a recited-word agent link stays valid. Rotation is
     /// available at any time; this is only the default life of a phrase.
     #[arg(long, env = "STATION_AGENT_PHRASE_HOURS", default_value_t = 24)]

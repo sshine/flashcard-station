@@ -727,6 +727,163 @@ mod tests {
         );
     }
 
+    /// The agent page leads with the words recent reviews say the owner
+    /// struggles with: hanzi, pinyin, gloss, HSK level and the Again/Hard
+    /// counts, capped by the configured number. A project with no reviews
+    /// renders without the section, and another owner's project is missing.
+    #[tokio::test]
+    async fn the_agent_page_emphasises_recently_struggled_words() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the agent page's struggled words");
+            return;
+        };
+        let subject = crate::testdb::unique("struggled");
+        let mut state = test_state(&pool, test_static_root(), 1);
+        state.config.tutor_struggled_words = 2;
+        let key = state.config.session_key;
+        let app = router(state);
+        let alice = cookie(&key, &subject);
+        let name = crate::testdb::unique("Struggled");
+
+        let created = app
+            .clone()
+            .oneshot(post_json(
+                "/api/projects",
+                Some(&alice),
+                &serde_json::json!({ "name": name }),
+            ))
+            .await
+            .expect("create the project");
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let project_id = json(created).await["id"]
+            .as_str()
+            .expect("a project id")
+            .parse::<uuid::Uuid>()
+            .expect("a uuid");
+
+        let user = station_store::resolve_user(&pool, &subject)
+            .await
+            .expect("the account provisioned by the request");
+        let hanzi = ["强调", "复习", "闯关"];
+        let text = "强调，复习，闯关。";
+        let sliced = station_store::SlicedDump {
+            sentences: vec![station_store::SlicedSentence {
+                text: text.to_owned(),
+                words: hanzi.iter().map(|word| (*word).to_owned()).collect(),
+            }],
+        };
+        station_store::index_dump(&pool, user.id, project_id, text, &sliced, false)
+            .await
+            .expect("index the words");
+        let words = station_store::words_of_project(&pool, user.id, project_id)
+            .await
+            .expect("the project's dictionary");
+        for word in &words {
+            station_store::update_word_dictionary(
+                &pool,
+                user.id,
+                word.word_id,
+                &format!("pin-{}", word.hanzi),
+                &format!("gloss-{}", word.hanzi),
+                "verb",
+                Some(4),
+            )
+            .await
+            .expect("the word's dictionary entry");
+        }
+        let word_id = |hanzi: &str| {
+            words
+                .iter()
+                .find(|word| word.hanzi == hanzi)
+                .expect("a seeded word")
+                .word_id
+        };
+
+        let scheduler =
+            station_srs::Scheduler::new(station_srs::Parameters::fsrs6(), 0.9).expect("scheduler");
+        let now = chrono::Utc::now();
+        for (hanzi, rating) in [
+            ("强调", station_srs::Rating::Again),
+            ("复习", station_srs::Rating::Again),
+            ("闯关", station_srs::Rating::Hard),
+        ] {
+            station_store::review_word(
+                &pool,
+                user.id,
+                project_id,
+                word_id(hanzi),
+                rating,
+                now,
+                &scheduler,
+            )
+            .await
+            .expect("review the word");
+        }
+
+        let page = app
+            .clone()
+            .oneshot(get_request(&format!("/agents/{name}"), Some(&alice)))
+            .await
+            .expect("the agent page");
+        assert_eq!(page.status(), StatusCode::OK);
+        let page = html(page).await;
+        let heading = page
+            .find("Words to emphasise in this conversation")
+            .unwrap_or_else(|| panic!("the emphasis section is missing: {page}"));
+        let vocabulary = page
+            .find("This project's vocabulary")
+            .expect("the vocabulary section");
+        assert!(heading < vocabulary, "the emphasis section leads: {page}");
+        assert!(
+            page.contains("Build two or three new sentences"),
+            "the page tells the tutor what to do with the list: {page}"
+        );
+        assert!(page.contains("强调"));
+        assert!(page.contains("pin-强调"));
+        assert!(page.contains("gloss-强调"));
+        assert!(page.contains("HSK 4"));
+        assert!(
+            page.contains("Again 1 in the last 30 days"),
+            "the reason names the count and window: {page}"
+        );
+        assert!(
+            !page.contains("Hard 1"),
+            "the cap keeps the two Again reviews and drops the Hard one: {page}"
+        );
+
+        // A project with no reviews renders as it always did: no section.
+        let fresh = crate::testdb::unique("Fresh");
+        app.clone()
+            .oneshot(post_json(
+                "/api/projects",
+                Some(&alice),
+                &serde_json::json!({ "name": fresh }),
+            ))
+            .await
+            .expect("create the empty project");
+        let page = app
+            .clone()
+            .oneshot(get_request(&format!("/agents/{fresh}"), Some(&alice)))
+            .await
+            .expect("the empty project's agent page");
+        assert_eq!(page.status(), StatusCode::OK);
+        assert!(
+            !html(page)
+                .await
+                .contains("Words to emphasise in this conversation"),
+            "no reviews means no emphasis section"
+        );
+
+        // Another owner asking for Alice's project gets the same 404 as any
+        // other missing project, never her words.
+        let bob = cookie(&key, &crate::testdb::unique("bob-struggle"));
+        let missing = app
+            .oneshot(get_request(&format!("/agents/{name}"), Some(&bob)))
+            .await
+            .expect("bob asks for alice's project");
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
     /// The full handoff: a signed-out browser asks, a signed-in browser
     /// approves, and the waiter picks the session up exactly once while the
     /// approver keeps its own.
@@ -1657,6 +1814,8 @@ mod tests {
                 srs_algorithm: station_srs_components::Algorithm::Frequency,
                 tutor_sentences: 1,
                 tutor_words: 1,
+                tutor_struggled_words: 12,
+                tutor_struggled_days: 30,
                 agent_phrase_hours: 24,
                 oidc: Oidc {
                     authorization_endpoint: Url::parse(&format!(

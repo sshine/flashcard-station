@@ -1,0 +1,150 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH span AS (\n               SELECT GREATEST(EXTRACT(EPOCH FROM (now() - $2::timestamptz)), 1.0)\n                      / 2.0 AS half_life\n           )\n           SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.hsk_level,\n                  COUNT(*) FILTER (WHERE r.rating = 1) AS \"again!\",\n                  COUNT(*) FILTER (WHERE r.rating = 2) AS \"hard!\",\n                  COUNT(*) AS \"reviews!\",\n                  (array_agg(r.rating ORDER BY r.reviewed_at DESC))[1] AS \"last_rating!\",\n                  MAX(r.reviewed_at) AS \"last_reviewed_at!\",\n                  c.stability, c.difficulty, c.due\n           FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           JOIN words w ON w.id = pw.word_id\n           JOIN cards c ON c.user_id = p.owner_id AND c.word_id = w.id\n           JOIN reviews r ON r.project_id = pw.project_id AND r.word_id = w.id\n                         AND r.owner_id = p.owner_id AND NOT r.is_probe\n                         AND r.reviewed_at >= $2\n           CROSS JOIN span\n           WHERE pw.project_id = $1 AND p.owner_id = $3 AND pw.retired_at IS NULL\n           GROUP BY w.id, w.hanzi, w.pinyin, w.gloss, w.hsk_level,\n                    c.stability, c.difficulty, c.due\n           HAVING COUNT(*) FILTER (WHERE r.rating IN (1, 2)) > 0\n           ORDER BY\n               SUM(CASE r.rating WHEN 1 THEN 3.0 WHEN 2 THEN 2.0 ELSE 0.0 END\n                   * power(0.5, EXTRACT(EPOCH FROM (now() - r.reviewed_at))\n                                / span.half_life)) DESC,\n               c.difficulty DESC,\n               c.due ASC,\n               w.hanzi ASC\n           LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "word_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "again!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "hard!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "reviews!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "last_rating!",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "last_reviewed_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "stability",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "stability"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "difficulty",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "difficulty"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "due",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "due"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e4c4dcb0c8b4f661a38e7e2716be73391d495a6306988e77d5fee8bed58736bf"
+}

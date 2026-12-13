@@ -4,9 +4,10 @@
 //! The first page is the phone menu: instructions that make the visitor into
 //! a Chinese language tutor, and the signed-in person's projects, most
 //! recently fed first. The second is the operator's manual for one of those
-//! projects: the HSK rules, the project's vocabulary, its sentences as
-//! material, and — separately, because they are not reviews — any words an
-//! opt-in dialogue analysis suspected were difficult.
+//! projects: the HSK rules, the words recent Again and Hard reviews say to
+//! emphasise, the project's vocabulary, its sentences as material, and —
+//! separately, because they are not reviews — any words an opt-in dialogue
+//! analysis suspected were difficult.
 //!
 //! There are two doors to the same pages. `/agents` sits behind the session
 //! guard, for the owner. `/a/<phrase>` is public and read-only: five words the
@@ -341,6 +342,14 @@ async fn render_project(
         state.config.tutor_sentences,
     )
     .await?;
+    let struggled = station_store::struggled_words(
+        &state.pool,
+        scope.owner_id,
+        project.id,
+        Utc::now() - Duration::days(state.config.tutor_struggled_days.max(0)),
+        state.config.tutor_struggled_words,
+    )
+    .await?;
     let histogram = station_store::hsk_histogram(&state.pool, scope.owner_id, project.id).await?;
     let hints = station_store::project_hints(&state.pool, scope.owner_id, project.id, 50).await?;
     let stats = station_store::stats(&state.pool, scope.owner_id, project.id, Utc::now()).await?;
@@ -380,6 +389,32 @@ async fn render_project(
                 "Stay at that level: build your sentences on the HSK vocabulary of it, deviating"
                 " only in the subjects this project covers — the material below is the exception,"
                 " and every other word should be supportive of the vocabulary."
+            }
+        }
+
+        @if !struggled.is_empty() {
+            h2 { "Words to emphasise in this conversation" }
+            p {
+                "The owner rated these words Again or Hard recently. Build two or three"
+                " new sentences around each one, use each at least twice, and revisit"
+                " them before the conversation ends. Do not merely list them."
+            }
+            ul {
+                @for word in &struggled {
+                    li {
+                        (word.hanzi)
+                        @if let Some(pinyin) = &word.pinyin {
+                            " (" (pinyin) ")"
+                        }
+                        @if let Some(gloss) = &word.gloss {
+                            " — " (gloss)
+                        }
+                        @if let Some(level) = word.hsk_level {
+                            " · HSK " (level)
+                        }
+                        " · " (struggle_reason(word, state.config.tutor_struggled_days))
+                    }
+                }
             }
         }
 
@@ -538,6 +573,25 @@ fn project_href(base: &Url, prefix: &str, name: &str) -> String {
 
 fn when(at: DateTime<Utc>) -> String {
     at.format("%Y-%m-%d %H:%M UTC").to_string()
+}
+
+/// The reason one emphasised word is on the list, as the agent page states
+/// it: the Again and Hard counts that qualified it, over the configured
+/// window.
+fn struggle_reason(word: &station_store::StruggledWord, days: i64) -> String {
+    let mut counts = Vec::new();
+    if word.again > 0 {
+        counts.push(format!("Again {}", word.again));
+    }
+    if word.hard > 0 {
+        counts.push(format!("Hard {}", word.hard));
+    }
+    if counts.is_empty() {
+        return "rated Again or Hard recently".to_owned();
+    }
+    let days = days.max(1);
+    let unit = if days == 1 { "day" } else { "days" };
+    format!("{} in the last {} {}", counts.join(", "), days, unit)
 }
 
 fn no_such_project() -> Response {
