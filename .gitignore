@@ -41,6 +41,10 @@
 /e2e/test-results/
 /e2e/playwright-report/
 /e2e/test-results-live/
+/test-results/
+
+# Local screenshots
+/screenshots/
 
 # walltime run history
 /.walltime.jsonl
