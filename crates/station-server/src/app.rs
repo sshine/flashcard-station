@@ -493,6 +493,16 @@ mod tests {
             ),
             (format!("/api/jobs/{job_id}"), Method::GET, None),
             (format!("/api/jobs/{job_id}/cancel"), Method::POST, None),
+            (
+                format!("/api/loads/{}/unload", uuid::Uuid::new_v4()),
+                Method::POST,
+                None,
+            ),
+            (
+                format!("/api/loads/{}/restore", uuid::Uuid::new_v4()),
+                Method::POST,
+                None,
+            ),
         ];
         for (uri, method, body) in checks {
             let response = app
@@ -1342,6 +1352,211 @@ mod tests {
         builder
             .body(Body::from(body.to_owned()))
             .expect("a form request")
+    }
+
+    /// The API the paste and dictionary screens read draws the project
+    /// boundary: a word indexed into A is absent from B's queue, dictionary
+    /// and project summary, and unloading A's load takes it out of A without
+    /// deleting it. The unload and restore are the caller's alone.
+    #[tokio::test]
+    async fn a_paste_into_one_project_is_invisible_in_another() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("cross-project isolation over the API");
+            return;
+        };
+        let subject = crate::testdb::unique("paste");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let session = cookie(&key, &subject);
+
+        // Asking for the projects provisions the account and its Main.
+        let listed = json(
+            app.clone()
+                .oneshot(get_request("/api/projects", Some(&session)))
+                .await
+                .expect("list the projects"),
+        )
+        .await;
+        let main = listed[0]["id"].as_str().expect("Main's id").to_owned();
+        assert_eq!(listed[0]["words"], 0, "Main starts empty");
+
+        let second = json(
+            app.clone()
+                .oneshot(post_json(
+                    "/api/projects",
+                    Some(&session),
+                    &serde_json::json!({ "name": crate::testdb::unique("Second") }),
+                ))
+                .await
+                .expect("create the second project"),
+        )
+        .await;
+        let second = second["id"].as_str().expect("Second's id").to_owned();
+
+        // Index one word into Main, as the worker would after a paste.
+        let user = station_store::user_by_subject(&pool, &subject)
+            .await
+            .expect("look the user up")
+            .expect("the account exists");
+        let word = crate::testdb::unique("学习");
+        let sliced = station_store::SlicedDump {
+            sentences: vec![station_store::SlicedSentence {
+                text: word.clone(),
+                words: vec![word.clone()],
+            }],
+        };
+        let indexed = station_store::index_dump(
+            &pool,
+            user.id,
+            main.parse().expect("a uuid"),
+            &word,
+            &sliced,
+            false,
+        )
+        .await
+        .expect("index into Main");
+
+        // B is empty in every view the screens read.
+        let second_queue = json(
+            app.clone()
+                .oneshot(get_request(
+                    &format!("/api/projects/{second}/queue"),
+                    Some(&session),
+                ))
+                .await
+                .expect("Second's queue"),
+        )
+        .await;
+        assert_eq!(second_queue["new"].as_array().expect("new").len(), 0);
+        assert_eq!(second_queue["due"].as_array().expect("due").len(), 0);
+        assert_eq!(second_queue["stats"]["words"], 0);
+        let second_dictionary = json(
+            app.clone()
+                .oneshot(get_request(
+                    &format!("/api/projects/{second}/dictionary"),
+                    Some(&session),
+                ))
+                .await
+                .expect("Second's dictionary"),
+        )
+        .await;
+        assert_eq!(
+            second_dictionary["words"].as_array().expect("words").len(),
+            0,
+            "Main's paste is not in Second's dictionary"
+        );
+
+        // A has it, in the dictionary and in the project summary's count.
+        let main_dictionary = json(
+            app.clone()
+                .oneshot(get_request(
+                    &format!("/api/projects/{main}/dictionary"),
+                    Some(&session),
+                ))
+                .await
+                .expect("Main's dictionary"),
+        )
+        .await;
+        assert_eq!(main_dictionary["words"].as_array().expect("words").len(), 1);
+        let summaries = json(
+            app.clone()
+                .oneshot(get_request("/api/projects", Some(&session)))
+                .await
+                .expect("the picker's projects"),
+        )
+        .await;
+        let main_summary = summaries
+            .as_array()
+            .expect("an array")
+            .iter()
+            .find(|project| project["id"] == main.as_str())
+            .expect("Main is listed");
+        assert_eq!(main_summary["words"], 1, "the picker counts A's word");
+
+        // Unload A's load: the API reports what left A's queue, and the load
+        // and the memory are still there.
+        let unloaded = json(
+            app.clone()
+                .oneshot(post_json(
+                    &format!("/api/loads/{}/unload", indexed.dump_id),
+                    Some(&session),
+                    &serde_json::json!({}),
+                ))
+                .await
+                .expect("unload the load"),
+        )
+        .await;
+        assert_eq!(unloaded["unloaded"], true);
+        assert_eq!(unloaded["words"], 1);
+        let load = json(
+            app.clone()
+                .oneshot(get_request(
+                    &format!("/api/loads/{}", indexed.dump_id),
+                    Some(&session),
+                ))
+                .await
+                .expect("read the load"),
+        )
+        .await;
+        assert!(
+            !load["unloaded_at"].is_null(),
+            "the loads list marks an unloaded load"
+        );
+        assert_eq!(
+            load["words"].as_array().expect("the load's words").len(),
+            1,
+            "an unload keeps the load's words readable"
+        );
+        let emptied = json(
+            app.clone()
+                .oneshot(get_request(
+                    &format!("/api/projects/{main}/dictionary"),
+                    Some(&session),
+                ))
+                .await
+                .expect("Main's dictionary after the unload"),
+        )
+        .await;
+        assert_eq!(emptied["words"].as_array().expect("words").len(), 0);
+
+        // Restore brings it back, idempotently.
+        let restored = json(
+            app.clone()
+                .oneshot(post_json(
+                    &format!("/api/loads/{}/restore", indexed.dump_id),
+                    Some(&session),
+                    &serde_json::json!({}),
+                ))
+                .await
+                .expect("restore the load"),
+        )
+        .await;
+        assert_eq!(restored["unloaded"], false);
+        assert_eq!(restored["words"], 1);
+        let back = json(
+            app.clone()
+                .oneshot(get_request(
+                    &format!("/api/projects/{main}/dictionary"),
+                    Some(&session),
+                ))
+                .await
+                .expect("Main's dictionary after the restore"),
+        )
+        .await;
+        assert_eq!(back["words"].as_array().expect("words").len(), 1);
+
+        // Another account's load is missing, not forbidden.
+        let other = cookie(&key, &crate::testdb::unique("other"));
+        let refused = app
+            .oneshot(post_json(
+                &format!("/api/loads/{}/unload", indexed.dump_id),
+                Some(&other),
+                &serde_json::json!({}),
+            ))
+            .await
+            .expect("another owner unloads the load");
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND);
     }
 
     /// The state every test serves from: a real pool, a model that is never

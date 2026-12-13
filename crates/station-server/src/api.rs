@@ -38,18 +38,25 @@ pub fn router() -> Router<AppState> {
         .route("/jobs", get(recent_jobs))
         .route("/jobs/{id}/cancel", axum::routing::post(cancel_job))
         .route("/loads/{dump_id}", get(get_load))
+        .route("/loads/{dump_id}/unload", axum::routing::post(unload_load))
+        .route(
+            "/loads/{dump_id}/restore",
+            axum::routing::post(restore_load),
+        )
         .route("/projects/{id}/dictionary", get(project_dictionary))
         .route("/stats", get(statistics))
         .route("/holdout", get(holdout))
         .route("/holdout/probes", get(probes).post(probe))
 }
 
+/// `GET /api/projects`: the picker's list, each project with its active word
+/// count. A paste names one of these; nothing here picks for the person.
 async fn list_projects(
     State(state): State<AppState>,
     user: CurrentUser,
-) -> Result<Json<Vec<station_store::Project>>, ApiError> {
+) -> Result<Json<Vec<station_store::ProjectSummary>>, ApiError> {
     Ok(Json(
-        station_store::list_projects(&state.pool, user.id).await?,
+        station_store::list_project_summaries(&state.pool, user.id).await?,
     ))
 }
 
@@ -259,6 +266,31 @@ async fn get_load(
         .ok_or_else(|| ApiError::not_found("no such load"))?;
     let words = station_store::words_of_dump(&state.pool, user.id, dump_id).await?;
     Ok(Json(LoadView { load, words }))
+}
+
+/// `POST /api/loads/{dump_id}/unload`: take a load out of its project. The
+/// words, cards and reviews stay; only the project's membership changes. A
+/// load that is not the caller's looks missing.
+async fn unload_load(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(dump_id): Path<Uuid>,
+) -> Result<Json<station_store::LoadChange>, ApiError> {
+    Ok(Json(
+        station_store::unload_dump(&state.pool, user.id, dump_id).await?,
+    ))
+}
+
+/// `POST /api/loads/{dump_id}/restore`: put it back, with exactly the
+/// memberships it can justify. Idempotent, like the unload.
+async fn restore_load(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(dump_id): Path<Uuid>,
+) -> Result<Json<station_store::LoadChange>, ApiError> {
+    Ok(Json(
+        station_store::restore_dump(&state.pool, user.id, dump_id).await?,
+    ))
 }
 
 /// `GET /api/stats`: the statistics page's snapshot, the caller's own.
