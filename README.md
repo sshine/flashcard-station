@@ -41,11 +41,16 @@ indexing a movie does not flood the deck with its whole vocabulary.
 
 ## The screens
 
-- `/` — the public front page: a line of text for visiting agents, and
-  buttons for everyone else.
-- `/app` — the PWA (installable, offline shell): the paste screen with a
-  browser-native clipboard button, the project picker, the flashcards, and
-  the settings (show pinyin / show definition).
+- `/` — the one entry, server-rendered plain HTML so an agent can read it:
+  what the station is, the agent link, and the login state. Signed out it
+  explains the station and offers the login; signed in it is the way into the
+  workspace (open the app, flashcards, statistics, settings, log out).
+- `/app` — the PWA (installable, offline shell): the workspace behind the
+  login. It opens on the paste screen (the project picker when the archive
+  has no project yet), with its own navigation between the paste screen, the
+  project picker, the flashcards, the loads, the statistics and the settings.
+  The fragments (`#paste`, `#projects`, `#stats`, `#settings`, …) are the
+  screens' URLs.
 - `/agents`, `/agents/{project}` — the agent-tutor pages: unstyled plain
   HTML, written for a language model with web search that arrives looking
   for a job. The first page makes it a tutor and lists the signed-in
