@@ -21,6 +21,7 @@ pub fn Dictionary(project: Project, set_screen: WriteSignal<Screen>) -> impl Int
 
     let for_loads = project.clone();
     let for_training = project.clone();
+    let for_words = project.id.clone();
 
     view! {
         <div class="screen">
@@ -40,9 +41,10 @@ pub fn Dictionary(project: Project, set_screen: WriteSignal<Screen>) -> impl Int
                         // whenever the data moves, and must stay callable.
                         let for_loads = for_loads.clone();
                         let for_training = for_training.clone();
+                        let for_words = for_words.clone();
                         view! {
                             <p class="hint">{format!("{count} words")}</p>
-                            <WordTable words=view.words />
+                            <WordTable words=view.words project_id=for_words />
                             <div class="row">
                                 <button on:click=move |_| {
                                     set_screen.set(Screen::Loads(Some(for_loads.clone())))

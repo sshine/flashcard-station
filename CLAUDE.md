@@ -50,6 +50,16 @@ against the dialogue's own words before storing it. `hint_weight` in
 `HINT_DECAY_REVIEWS` (three) real reviews to zero, and it orders new words
 only. It never changes FSRS math, error counts, retention, lapses or streaks.
 
+Helper cards (`GET /api/projects/{id}/words/{word_id}/helpers`) are footholds
+for a word that is still hard: up to two words from the owner's own dictionary,
+picked by `station-srs-components::helpers` — shared character first, then a
+semantic or phonetic component, then a word at the same HSK level. They are
+read-only and never become cards, reviews or queue items. The archive has no
+character-decomposition table yet, so the server passes no decomposition edges
+and the component half waits for that data; the shared-character and HSK-band
+paths work today. The project dictionary page expands each word to show them,
+keyboard-accessible and labelled "Helper, not a card".
+
 ## Releasing
 
 CI does not build. `just push` builds and pushes the image and the chart

@@ -120,13 +120,38 @@ test("two accounts each own a Main and a dictionary, and cannot reach each other
   expect(aliceWords.ok()).toBeTruthy();
   expect(bobWords.ok()).toBeTruthy();
   const aliceDictionary = (await aliceWords.json()) as {
-    words: { hanzi: string }[];
+    words: { word_id: string; hanzi: string }[];
   };
   const bobDictionary = (await bobWords.json()) as {
-    words: { hanzi: string }[];
+    words: { word_id: string; hanzi: string }[];
   };
   expect(aliceDictionary.words.map((word) => word.hanzi)).toContain("学");
   expect(bobDictionary.words.map((word) => word.hanzi)).toContain("学");
+
+  // Helper cards are behind the same owner: Bob cannot read Alice's word
+  // through her project or his own, and Alice's own route answers.
+  const aliceWord = aliceDictionary.words.find((word) => word.hanzi === "学")!;
+  expect(
+    (
+      await bob.request.get(
+        `${BASE}/api/projects/${shared.id}/words/${aliceWord.word_id}/helpers`,
+      )
+    ).status(),
+  ).toBe(404);
+  expect(
+    (
+      await bob.request.get(
+        `${BASE}/api/projects/${bobProjects[0].id}/words/${aliceWord.word_id}/helpers`,
+      )
+    ).status(),
+  ).toBe(404);
+  expect(
+    (
+      await alice.request.get(
+        `${BASE}/api/projects/${shared.id}/words/${aliceWord.word_id}/helpers`,
+      )
+    ).status(),
+  ).toBe(200);
 
   // Statistics count the caller's own material.
   const aliceStats = await (

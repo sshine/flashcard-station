@@ -69,7 +69,10 @@ the words, cards and reviews stay for the restore.
   The paste screen's checkbox says a paste is the learner's own conversation,
   which is the only way dialogue analysis runs.
   The fragments (`#paste`, `#projects`, `#stats`, `#settings`, …) are the
-  screens' URLs.
+  screens' URLs. A project's dictionary expands each word to up to two helper
+  cards — a shared character, a component when decomposition data exists, or a
+  word at the same HSK level — labelled as a helper and never added to the
+  training queue.
 - `/agents`, `/agents/{project}` — the agent-tutor pages: unstyled plain
   HTML, written for a language model with web search that arrives looking
   for a job. The first page makes it a tutor and lists the signed-in
@@ -97,7 +100,7 @@ resolved from.
 | Crate | What it is |
 |---|---|
 | `station-srs` | FSRS-6, pure, no I/O — the scheduler as its own subproject |
-| `station-srs-components` | experimental ordering of new material by compounding and component value |
+| `station-srs-components` | experimental ordering of new material by compounding and component value, and helper cards for hard words |
 | `station-store` | the Postgres schema and every query, compile-time checked |
 | `station-pipeline` | the phases, on the OpenCode Go gateway through rig |
 | `station-server` | axum: the PWA, the API, the agent pages, the login |

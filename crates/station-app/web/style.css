@@ -312,6 +312,127 @@ button:disabled {
   text-align: right;
 }
 
+/* A wide dictionary scrolls inside its column rather than the page. */
+.words-wrap {
+  overflow-x: auto;
+}
+
+/* The word is the expand control: a real button, so Enter and Space work. */
+.words .word-toggle {
+  padding: 0;
+  border: none;
+  border-bottom: 1px dotted var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.words .word-toggle::after {
+  content: "▸";
+  display: inline-block;
+  margin-left: 0.3em;
+  color: var(--muted);
+  font-size: 0.7em;
+  transition: transform 0.15s;
+}
+
+.words .word-toggle[aria-expanded="true"]::after {
+  transform: rotate(90deg);
+}
+
+.words .word-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Helper cards: footholds under a target, never a card of their own. */
+.helper-row td {
+  padding: 0 0.5rem 0.75rem;
+}
+
+.helpers {
+  border-left: 3px solid var(--accent);
+  padding: 0.45rem 0 0.45rem 0.75rem;
+}
+
+.helper-note {
+  margin: 0 0 0.15rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.helper-for {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.helper-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.helper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.6rem;
+}
+
+.helper-hanzi {
+  font-size: 1.25rem;
+}
+
+.helper-kind {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.helper-reason {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.helper-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* At phone width the class and HSK columns go; the helper panel keeps the
+   width of the table and stays readable without horizontal scrolling. */
+@media (max-width: 30rem) {
+  .words {
+    font-size: 0.9rem;
+  }
+
+  .words th,
+  .words td {
+    padding: 0.3rem 0.3rem;
+  }
+
+  .words .class-col,
+  .words .hsk-col {
+    display: none;
+  }
+}
+
 /* --- project picker ---------------------------------------------------- */
 
 /* The paste screen's project cards: the name, its word count, and a pressed

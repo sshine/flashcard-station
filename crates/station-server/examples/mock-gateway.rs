@@ -68,11 +68,19 @@ async fn reply(State(delay): State<u64>, Json(body): Json<Value>) -> Json<Value>
         // One sentence — the paste itself — and its characters as words.
         // Every word is a substring of the sentence, which the archive now
         // enforces; punctuation is left out the way the prompt asks.
-        let words: BTreeSet<String> = user
+        let mut words: BTreeSet<String> = user
             .chars()
             .filter(|character| character.is_alphanumeric())
             .map(|character| character.to_string())
             .collect();
+        // A couple of compounds, so the browser suite has a multi-character
+        // target and a helper that shares a character with it. The default
+        // one-word-per-character slice has no such pair.
+        for compound in ["牙膏", "牙刷"] {
+            if user.contains(compound) {
+                words.insert(compound.to_owned());
+            }
+        }
         json!({
             "contains_chinese": true,
             "sentences": [{ "text": user, "words": words }],

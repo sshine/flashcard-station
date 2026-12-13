@@ -235,12 +235,47 @@ pub struct JobEntry {
 /// One word on a dictionary page.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct DictionaryWord {
+    pub word_id: String,
     pub hanzi: String,
     pub pinyin: Option<String>,
     pub gloss: Option<String>,
     pub char_class: Option<String>,
     pub hsk_level: Option<i16>,
     pub occurrences: i64,
+}
+
+/// One word in a helper set, either the target or a helper.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct HelperWord {
+    pub word_id: String,
+    pub hanzi: String,
+    pub pinyin: Option<String>,
+    pub gloss: Option<String>,
+    pub char_class: Option<String>,
+    pub hsk_level: Option<i16>,
+}
+
+/// One helper beside a target word. The server flattens the word's own
+/// fields into the object and adds where the helper came from.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct HelperCard {
+    pub word_id: String,
+    pub hanzi: String,
+    pub pinyin: Option<String>,
+    pub gloss: Option<String>,
+    pub char_class: Option<String>,
+    pub hsk_level: Option<i16>,
+    /// shared-character | component | related
+    pub kind: String,
+    pub reason: String,
+}
+
+/// A target word and the footholds the server found for it. `helpers` being
+/// empty is the honest answer for a word that stands alone.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct HelperSet {
+    pub target: HelperWord,
+    pub helpers: Vec<HelperCard>,
 }
 
 /// One load and the words it added.
