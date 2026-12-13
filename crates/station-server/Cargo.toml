@@ -18,7 +18,13 @@ station-srs = { workspace = true }
 station-srs-components = { workspace = true }
 station-store = { workspace = true }
 station-pipeline = { workspace = true }
-axum = { workspace = true, features = ["http1", "json", "query", "tokio"] }
+axum = { workspace = true, features = [
+  "http1",
+  "json",
+  "query",
+  "form",
+  "tokio",
+] }
 axum-extra = { workspace = true, features = ["cookie"] }
 base64 = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std"] }
@@ -33,6 +39,7 @@ clap = { workspace = true, features = [
 getrandom = { workspace = true }
 hmac = { workspace = true }
 maud = { workspace = true, features = ["axum"] }
+qrcodegen = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls", "form"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true }

@@ -181,6 +181,11 @@ pub struct ServeArgs {
     #[arg(long, env = "STATION_TUTOR_WORDS", default_value_t = 120)]
     pub tutor_words: i64,
 
+    /// How many hours a recited-word agent link stays valid. Rotation is
+    /// available at any time; this is only the default life of a phrase.
+    #[arg(long, env = "STATION_AGENT_PHRASE_HOURS", default_value_t = 24)]
+    pub agent_phrase_hours: i64,
+
     #[arg(long, env = "STATION_LOG", default_value = crate::DEFAULT_LOG)]
     pub log: String,
 }

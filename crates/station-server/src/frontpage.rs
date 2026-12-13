@@ -89,6 +89,7 @@ fn render(base: &Url, signed_in: bool) -> Markup {
                         }
                         nav {
                             a.button href=(login_url) { "Log in" }
+                            a.button.secondary href="/auth/device" { "Sign in with another device" }
                             a.button.secondary href="/agents" { "Agent instructions" }
                         }
                     }

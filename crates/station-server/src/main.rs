@@ -8,12 +8,15 @@ mod agents;
 mod api;
 mod app;
 mod cli;
+mod device;
 mod error;
 mod frontpage;
 mod health;
 mod jobs;
 mod oidc;
 mod order;
+mod phrase;
+mod plain;
 mod session;
 mod state;
 #[cfg(test)]
@@ -144,6 +147,7 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
             srs_algorithm,
             tutor_sentences: args.tutor_sentences,
             tutor_words: args.tutor_words,
+            agent_phrase_hours: args.agent_phrase_hours,
             oidc: provider,
         },
     };

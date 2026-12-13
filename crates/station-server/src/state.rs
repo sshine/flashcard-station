@@ -73,6 +73,8 @@ pub struct Config {
     pub tutor_sentences: i64,
     /// How many words the agent-tutor page lists.
     pub tutor_words: i64,
+    /// How long a recited-word agent link lives, in hours.
+    pub agent_phrase_hours: i64,
     pub oidc: Oidc,
 }
 

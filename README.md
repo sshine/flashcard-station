@@ -69,11 +69,21 @@ FSRS itself is untouched.
   person's projects; the second is its operating manual for one of them: the
   HSK rules, the project's vocabulary and its sentences. Both sit behind the
   session: they quote one person's vocabulary.
+- `/auth/device` — sign in a second screen without a password: it shows a QR
+  and a short code, a browser that is already signed in approves it, and the
+  waiting browser receives its own session. Pending logins live in Postgres,
+  so a rolling deploy does not lose one.
+- `/a/{phrase}` — the read-only door for a visiting model: five words the
+  signed-in owner recites, a URL that needs no login and sets no cookie, and
+  an expiry (24 hours by default) after which it answers 410. It can only
+  GET the agent pages, never the API. Each phrase is a new URL, which also
+  cache-busts what a model might have read before.
 
 The app and the agent pages sit behind OIDC (the cluster's Zitadel); the
-front page stays public. A session is a signed `expiry:random-id:subject`
-cookie; the subject is the provider's `sub`, and it is what every request's
-owner is resolved from.
+front page, the device approval page and the recited agent URLs are reachable
+without it. A session is a signed `expiry:random-id:subject` cookie; the
+subject is the provider's `sub`, and it is what every request's owner is
+resolved from.
 
 ## The crates
 

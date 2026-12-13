@@ -12,6 +12,7 @@ use axum::http::{HeaderMap, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{Duration, Utc};
+use cookie::{Cookie, SameSite};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
@@ -22,6 +23,10 @@ pub const SESSION_COOKIE: &str = "station_session";
 
 /// The cookie carrying an OIDC round-trip's state and PKCE verifier.
 pub const LOGIN_COOKIE: &str = "station_login";
+
+/// Where a login should land, when it was started from a page other than the
+/// app — the device approval page, for one. A local path only.
+pub const LOGIN_NEXT_COOKIE: &str = "station_login_next";
 
 /// Mints a session cookie value: `expiry:random-id:subject.signature`.
 pub fn mint(key: &[u8; 32], max_age_days: i64, subject: &str) -> String {
@@ -68,17 +73,63 @@ pub fn verify(key: &[u8; 32], value: &str) -> Option<String> {
 /// The landing page's login state: a request whose cookie jar holds a
 /// session this key signed.
 ///
-/// The guard asks the same question to decide whether to redirect, and keeps
-/// its own reader — that is where a second user's subject will be read out.
-/// This reader needs only a yes or no, and the front page is its one caller.
+/// The guard asks the same question to decide whether to redirect; this
+/// reader needs only a yes or no, and the front page is its one caller.
 pub fn signed_in(headers: &HeaderMap, key: &[u8; 32]) -> bool {
+    subject(headers, key).is_some()
+}
+
+/// The subject a request's session cookie names, if it names one this key
+/// signed and which has not expired.
+///
+/// One reader for the two places that ask: the guard, which resolves it to an
+/// account, and the device page, which needs to know whether this browser can
+/// approve another.
+pub fn subject(headers: &HeaderMap, key: &[u8; 32]) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|header| header.split(';'))
-        .filter_map(|pair| cookie::Cookie::parse_encoded(pair.trim()).ok())
-        .any(|cookie| cookie.name() == SESSION_COOKIE && verify(key, cookie.value()).is_some())
+        .filter_map(|pair| Cookie::parse_encoded(pair.trim()).ok())
+        .filter(|cookie| cookie.name() == SESSION_COOKIE)
+        .find_map(|cookie| verify(key, cookie.value()))
+}
+
+/// A cookie this service writes: HttpOnly, path-wide, and Secure unless a
+/// development shell says otherwise. The caller adds its own SameSite.
+pub fn cookie(name: &str, value: String, max_age_seconds: i64, insecure: bool) -> Cookie<'static> {
+    let mut cookie = Cookie::new(name.to_owned(), value);
+    cookie.set_path("/");
+    cookie.set_http_only(true);
+    cookie.set_max_age(cookie::time::Duration::seconds(max_age_seconds));
+    if !insecure {
+        cookie.set_secure(true);
+    }
+    cookie
+}
+
+/// A cookie with no value and no life: what the server sends to forget one.
+pub fn cleared(name: &str, insecure: bool) -> Cookie<'static> {
+    cookie(name, String::new(), 0, insecure)
+}
+
+/// The session cookie a login writes: a minted value, the same age as the
+/// signature inside it, and SameSite=Lax so a cross-site form cannot spend it.
+pub fn minted_cookie(
+    key: &[u8; 32],
+    max_age_days: i64,
+    subject: &str,
+    insecure: bool,
+) -> Cookie<'static> {
+    let mut cookie = cookie(
+        SESSION_COOKIE,
+        mint(key, max_age_days, subject),
+        max_age_days * 86_400,
+        insecure,
+    );
+    cookie.set_same_site(SameSite::Lax);
+    cookie
 }
 
 /// An HMAC of `body`, hex-encoded: no timing side channel, because

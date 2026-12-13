@@ -18,7 +18,6 @@ use axum::{
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use cookie::time::Duration;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use url::Url;
@@ -28,6 +27,14 @@ use crate::{
     session,
     state::{AppState, Oidc},
 };
+
+#[derive(Debug, Default, Deserialize)]
+pub struct LoginQuery {
+    /// Where to land after the provider answers: a local path, so a login
+    /// started from the device approval page returns there. Anything else is
+    /// ignored and the app opens.
+    next: Option<String>,
+}
 
 /// The provider's endpoints, from the issuer's discovery document.
 ///
@@ -79,7 +86,10 @@ fn parse_issuer(raw: &str) -> Result<Url, crate::error::StartupError> {
 /// The state and the PKCE verifier travel in a ten-minute cookie rather than
 /// server memory, so a restart in the middle of a login loses nothing but
 /// the login.
-pub async fn login(State(state): State<AppState>) -> Result<(CookieJar, Redirect), ApiError> {
+pub async fn login(
+    State(state): State<AppState>,
+    Query(query): Query<LoginQuery>,
+) -> Result<(CookieJar, Redirect), ApiError> {
     let oidc = &state.config.oidc;
     let mut random = [0u8; 32];
     let _ = getrandom::fill(&mut random);
@@ -107,6 +117,19 @@ pub async fn login(State(state): State<AppState>) -> Result<(CookieJar, Redirect
     ]);
 
     let jar = CookieJar::new().add(login_cookie(csrf, verifier, state.config.insecure_cookies));
+    let jar = match query.next.as_deref().and_then(local_path) {
+        Some(next) => {
+            let mut cookie = session::cookie(
+                session::LOGIN_NEXT_COOKIE,
+                next,
+                600,
+                state.config.insecure_cookies,
+            );
+            cookie.set_same_site(SameSite::Lax);
+            jar.add(cookie)
+        }
+        None => jar,
+    };
     Ok((jar, Redirect::to(authorize.as_str())))
 }
 
@@ -207,22 +230,27 @@ pub async fn callback(
     // its "Main"; every login after that is a profile refresh.
     let user = station_store::sign_in(&state.pool, &subject, claim("email"), claim("name")).await?;
 
+    // Where this login began, when it began somewhere other than the app:
+    // the device approval page, for instance. Only a local path is honored.
+    let next = jar
+        .get(session::LOGIN_NEXT_COOKIE)
+        .and_then(|cookie| local_path(cookie.value()));
     let jar = jar
         .remove(plain_cookie(session::LOGIN_COOKIE, String::new(), 0, true))
-        .add(session_cookie(
-            session::mint(
-                &state.config.session_key,
-                state.config.session_max_age_days,
-                &user.subject,
-            ),
+        .remove(plain_cookie(
+            session::LOGIN_NEXT_COOKIE,
+            String::new(),
+            0,
+            true,
+        ))
+        .add(session::minted_cookie(
+            &state.config.session_key,
             state.config.session_max_age_days,
+            &user.subject,
             state.config.insecure_cookies,
         ));
-    Ok((
-        jar,
-        Redirect::to(&crate::state::absolute(&state.config.base_url, "/app")),
-    )
-        .into_response())
+    let target = next.unwrap_or_else(|| crate::state::absolute(&state.config.base_url, "/app"));
+    Ok((jar, Redirect::to(&target)).into_response())
 }
 
 /// `GET /auth/logout`: the session is the cookie, so clearing it is the
@@ -256,26 +284,23 @@ fn login_cookie(csrf: String, verifier: String, insecure: bool) -> Cookie<'stati
     cookie
 }
 
-fn session_cookie(value: String, max_age_days: i64, insecure: bool) -> Cookie<'static> {
-    let mut cookie = plain_cookie(
-        session::SESSION_COOKIE,
-        value,
-        max_age_days * 86_400,
-        insecure,
-    );
-    cookie.set_same_site(SameSite::Lax);
-    cookie
+fn plain_cookie(name: &str, value: String, max_age: i64, insecure: bool) -> Cookie<'static> {
+    session::cookie(name, value, max_age, insecure)
 }
 
-fn plain_cookie(name: &str, value: String, max_age: i64, insecure: bool) -> Cookie<'static> {
-    let mut cookie = Cookie::new(name.to_owned(), value);
-    cookie.set_path("/");
-    cookie.set_http_only(true);
-    cookie.set_max_age(Duration::seconds(max_age));
-    if !insecure {
-        cookie.set_secure(true);
+/// A local absolute path, or nothing. A login's return address must not become
+/// an open redirect: `//host` and `/\host` are other sites, and control
+/// characters have no business in a `Location`.
+fn local_path(raw: &str) -> Option<String> {
+    if raw.len() > 512
+        || !raw.starts_with('/')
+        || raw.starts_with("//")
+        || raw.starts_with("/\\")
+        || raw.chars().any(char::is_control)
+    {
+        return None;
     }
-    cookie
+    Some(raw.to_owned())
 }
 
 #[cfg(test)]
@@ -293,12 +318,17 @@ mod tests {
 
     #[test]
     fn a_session_cookie_is_marked_secure_unless_told_otherwise() {
+        let key = [7u8; 32];
         assert!(
-            session_cookie("v".to_owned(), 30, false)
+            session::minted_cookie(&key, 30, "user-42", false)
                 .secure()
                 .unwrap_or(false)
         );
-        assert!(session_cookie("v".to_owned(), 30, true).secure().is_none());
+        assert!(
+            session::minted_cookie(&key, 30, "user-42", true)
+                .secure()
+                .is_none()
+        );
     }
 
     #[test]
@@ -308,5 +338,25 @@ mod tests {
             login_redirect_uri(&base),
             "https://chinese.shine.town/auth/callback"
         );
+    }
+
+    /// The return address after a login is a local path or nothing: a
+    /// protocol-relative URL is another site wearing a path's clothes.
+    #[test]
+    fn a_login_returns_only_to_a_local_path() {
+        assert_eq!(
+            local_path("/auth/device?code=ABCDEFGH").as_deref(),
+            Some("/auth/device?code=ABCDEFGH")
+        );
+        for outside in [
+            "https://evil.test/",
+            "//evil.test/",
+            "/\\evil.test/",
+            "auth/device",
+            "/line\nbreak",
+        ] {
+            assert!(local_path(outside).is_none(), "{outside:?} is not local");
+        }
+        assert!(local_path(&format!("/{}", "x".repeat(600))).is_none());
     }
 }

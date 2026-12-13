@@ -11,16 +11,16 @@
 use axum::{
     Router,
     extract::{Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
-    routing::get,
+    routing::{get, post},
 };
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::{
-    agents, api,
+    agents, api, device,
     error::ApiError,
     frontpage, oidc, session,
     state::{AppState, CurrentUser},
@@ -48,12 +48,48 @@ pub fn router(state: AppState) -> Router {
         ))
         .route_layer(middleware::from_fn_with_state(state.clone(), guard));
 
+    // The device handoff's public half: the waiting browser's screen and its
+    // poll. Never cached — both carry or consume a one-time capability.
+    let device_pages = Router::new()
+        .route("/auth/device", get(device::page))
+        .route("/auth/device/status", get(device::status))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        ));
+
+    // The recited-word door: public, read-only, and carrying no session. The
+    // phrase is the capability, so a referrer must not leak it onward and a
+    // cache must not keep the answer.
+    let recited_pages = Router::new()
+        .route("/a/{phrase}", get(agents::recited_index))
+        .route("/a/{phrase}/{project}", get(agents::recited_project))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            header::HeaderValue::from_static("no-referrer"),
+        ));
+
+    // The two forms that need a session: approving another browser, and
+    // rotating one's own phrase. SameSite=Lax keeps another site's form from
+    // carrying the cookie; the approval handler also checks Origin.
+    let forms = Router::new()
+        .route("/auth/device/approve", post(device::approve))
+        .route("/agents/rotate", post(agents::rotate))
+        .route_layer(middleware::from_fn_with_state(state.clone(), guard));
+
     Router::new()
         .route("/", get(frontpage::page))
         .route("/auth/login", get(oidc::login))
         .route("/auth/callback", get(oidc::callback))
         .route("/auth/logout", get(oidc::logout))
         .merge(agents_pages)
+        .merge(device_pages)
+        .merge(recited_pages)
+        .merge(forms)
         .merge(authed)
         // The built frontend's assets, and nothing else unrouted.
         .fallback_service(ServeDir::new(state.config.static_root.clone()))
@@ -70,7 +106,13 @@ pub fn router(state: AppState) -> Router {
 async fn revalidate(request: Request, next: Next) -> Response {
     let path = request.uri().path().to_owned();
     let mut response = next.run(request).await;
-    if !path.starts_with("/api") && !path.starts_with("/agents") {
+    // The API and the agent pages say their own caching; the device page and
+    // the recited door carry a capability and must not be cached at all.
+    let quiet = path.starts_with("/api")
+        || path.starts_with("/agents")
+        || path.starts_with("/a/")
+        || path.starts_with("/auth/device");
+    if !quiet {
         response.headers_mut().insert(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("no-cache"),
@@ -88,7 +130,7 @@ async fn revalidate(request: Request, next: Next) -> Response {
 /// valid signature for a subject this database has not seen creates the
 /// user, adopts the legacy archive and seeds "Main", all in one transaction.
 async fn guard(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
-    let Some(subject) = session_subject(request.headers(), &state.config.session_key) else {
+    let Some(subject) = session::subject(request.headers(), &state.config.session_key) else {
         if request.uri().path().starts_with("/api") {
             return ApiError {
                 status: StatusCode::UNAUTHORIZED,
@@ -126,17 +168,9 @@ async fn guard(State(state): State<AppState>, mut request: Request, next: Next) 
 /// the jar's encoded write. Hand-splitting the header did neither, and every
 /// login minted a cookie the guard refused — a redirect loop at the exact
 /// moment the login had succeeded.
-fn session_subject(headers: &HeaderMap, key: &[u8; 32]) -> Option<String> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|header| header.split(';'))
-        .filter_map(|pair| cookie::Cookie::parse_encoded(pair.trim()).ok())
-        .filter(|cookie| cookie.name() == session::SESSION_COOKIE)
-        .find_map(|cookie| session::verify(key, cookie.value()))
-}
-
+///
+/// That reader is [`session::subject`], shared with the device page: what the
+/// guard accepts, the device approval page accepts too.
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used)]
@@ -615,6 +649,701 @@ mod tests {
         );
     }
 
+    /// The full handoff: a signed-out browser asks, a signed-in browser
+    /// approves, and the waiter picks the session up exactly once while the
+    /// approver keeps its own.
+    #[tokio::test]
+    async fn a_device_login_is_approved_elsewhere_and_consumed_once() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the device handoff");
+            return;
+        };
+        let approver = crate::testdb::unique("approver");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let approver_cookie = cookie(&key, &approver);
+        let ip = crate::testdb::unique("ip");
+
+        // The waiting browser: no session, a phone's user agent, and an
+        // address of its own so the rate limit is this test's.
+        let waiting = with_headers(
+            get_request("/auth/device", None),
+            &[
+                (
+                    "user-agent",
+                    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Firefox/128.0",
+                ),
+                ("x-forwarded-for", &ip),
+            ],
+        );
+        let response = app
+            .clone()
+            .oneshot(waiting)
+            .await
+            .expect("serve /auth/device");
+        assert_eq!(response.status(), StatusCode::OK);
+        let raw_cookie =
+            raw_set_cookie(&response, crate::device::DEVICE_COOKIE).expect("a device cookie");
+        assert!(
+            raw_cookie.contains("HttpOnly"),
+            "the secret is not script-readable"
+        );
+        assert!(raw_cookie.contains("SameSite=Lax"), "{raw_cookie}");
+        let device_cookie =
+            set_cookie(&response, crate::device::DEVICE_COOKIE).expect("the secret's value");
+        let page = html(response).await;
+        assert!(page.contains("<svg"), "the QR is inline SVG");
+        assert!(
+            page.contains("auth/device"),
+            "the QR names this page: {page}"
+        );
+        let code = code_on(&page);
+        assert_eq!(code.len(), 8);
+        assert!(page.contains(&crate::device::format_code(&code)));
+
+        // A pod restart between create and approve loses nothing: the pending
+        // login is a row, and a second service instance reads it with the same
+        // session key.
+        let restarted = router(test_state(&pool, test_static_root(), 1));
+
+        // The approver sees what is asking and approves it.
+        let preview = restarted
+            .clone()
+            .oneshot(get_request(
+                &format!("/auth/device?code={}", crate::device::format_code(&code)),
+                Some(&approver_cookie),
+            ))
+            .await
+            .expect("serve the preview");
+        assert_eq!(preview.status(), StatusCode::OK);
+        let preview = html(preview).await;
+        assert!(preview.contains("Approve sign-in"));
+        assert!(
+            preview.contains("iPhone"),
+            "the user agent is shown: {preview}"
+        );
+
+        let approved = restarted
+            .clone()
+            .oneshot(approve(
+                &approver_cookie,
+                &crate::device::format_code(&code),
+                &ip,
+            ))
+            .await
+            .expect("serve the approval");
+        assert_eq!(approved.status(), StatusCode::SEE_OTHER);
+        assert!(
+            approved
+                .headers()
+                .get(header::LOCATION)
+                .expect("an approval redirect")
+                .to_str()
+                .expect("ascii")
+                .contains("approved=1")
+        );
+
+        // The waiter polls the restarted instance: the answer carries the
+        // session.
+        let status = restarted
+            .clone()
+            .oneshot(get_request(
+                "/auth/device/status",
+                Some(&format!("{}={device_cookie}", crate::device::DEVICE_COOKIE)),
+            ))
+            .await
+            .expect("serve the status");
+        assert_eq!(status.status(), StatusCode::OK);
+        let session_cookie =
+            set_cookie(&status, session::SESSION_COOKIE).expect("a session cookie");
+        assert_eq!(json(status).await["status"], "approved");
+        let decoded =
+            cookie::Cookie::parse_encoded(format!("{}={session_cookie}", session::SESSION_COOKIE))
+                .expect("decode the minted cookie")
+                .value()
+                .to_owned();
+        assert_eq!(
+            session::verify(&key, &decoded).as_deref(),
+            Some(approver.as_str()),
+            "the waiter's session is the approver's identity"
+        );
+
+        let app_page = restarted
+            .clone()
+            .oneshot(get_request(
+                "/app",
+                Some(&format!("{}={session_cookie}", session::SESSION_COOKIE)),
+            ))
+            .await
+            .expect("the waiter opens the app");
+        assert_eq!(app_page.status(), StatusCode::OK);
+
+        // Exactly once: the same secret answers "consumed" the second time.
+        let again = restarted
+            .clone()
+            .oneshot(get_request(
+                "/auth/device/status",
+                Some(&format!("{}={device_cookie}", crate::device::DEVICE_COOKIE)),
+            ))
+            .await
+            .expect("serve the second status");
+        assert_eq!(json(again).await["status"], "consumed");
+
+        // And the approver's own session is untouched.
+        let approver_page = app
+            .clone()
+            .oneshot(get_request("/app", Some(&approver_cookie)))
+            .await
+            .expect("the approver keeps its session");
+        assert_eq!(approver_page.status(), StatusCode::OK);
+
+        // The row is spent and names its approver, and neither secret is in it.
+        let approver_id = station_store::user_by_subject(&pool, &approver)
+            .await
+            .expect("query the approver")
+            .expect("the approver logged in");
+        let row = sqlx::query!(
+            "SELECT status, approved_by, secret_hash FROM device_logins WHERE code_hash = $1",
+            sha256(code.as_bytes())
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("the device row");
+        assert_eq!(row.status, "consumed");
+        assert_eq!(row.approved_by, Some(approver_id.id));
+        assert_eq!(row.secret_hash, sha256(device_cookie.as_bytes()));
+        assert_ne!(
+            row.secret_hash,
+            device_cookie.as_bytes(),
+            "only the hash is stored"
+        );
+    }
+
+    /// Expired, used, wrong and cross-site codes have plain answers, and none
+    /// of them signs anyone in.
+    #[tokio::test]
+    async fn a_device_code_that_cannot_be_approved_is_answered_plainly() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("wrong, expired and used device codes");
+            return;
+        };
+        let approver = crate::testdb::unique("approver");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let approver_cookie = cookie(&key, &approver);
+        let ip = crate::testdb::unique("ip");
+
+        // Wrong: not a code this station made.
+        let wrong = app
+            .clone()
+            .oneshot(get_request(
+                "/auth/device?code=ZZZZ-ZZZZ",
+                Some(&approver_cookie),
+            ))
+            .await
+            .expect("serve a wrong code");
+        assert_eq!(wrong.status(), StatusCode::NOT_FOUND);
+        let wrong_approval = app
+            .clone()
+            .oneshot(approve(&approver_cookie, "ZZZZ-ZZZZ", &ip))
+            .await
+            .expect("approve a wrong code");
+        assert_eq!(wrong_approval.status(), StatusCode::NOT_FOUND);
+
+        // Expired: the row is past its TTL before anyone approves it.
+        let code = create_device_code(&app, &crate::testdb::unique("ip")).await;
+        sqlx::query!(
+            "UPDATE device_logins SET expires_at = now() - interval '1 minute'
+             WHERE code_hash = $1",
+            sha256(code.as_bytes())
+        )
+        .execute(&pool)
+        .await
+        .expect("expire the device login");
+        let expired = app
+            .clone()
+            .oneshot(get_request(
+                &format!("/auth/device?code={code}"),
+                Some(&approver_cookie),
+            ))
+            .await
+            .expect("serve an expired code");
+        assert_eq!(expired.status(), StatusCode::GONE);
+        let expired_approval = app
+            .clone()
+            .oneshot(approve(&approver_cookie, &code, &ip))
+            .await
+            .expect("approve an expired code");
+        assert_eq!(expired_approval.status(), StatusCode::GONE);
+
+        // A cross-site form is refused before the code is looked at, and the
+        // code still works afterwards from this site.
+        let code = create_device_code(&app, &crate::testdb::unique("ip")).await;
+        let csrf = with_headers(
+            approve(&approver_cookie, &code, &ip),
+            &[("origin", "https://evil.test")],
+        );
+        let refused = app.clone().oneshot(csrf).await.expect("serve the csrf");
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+
+        let approved = app
+            .clone()
+            .oneshot(approve(&approver_cookie, &code, &ip))
+            .await
+            .expect("approve from this site");
+        assert_eq!(approved.status(), StatusCode::SEE_OTHER);
+
+        // Used: once approved and consumed, the code is gone for good.
+        let device = create_device_login(&app).await;
+        let approval = app
+            .clone()
+            .oneshot(approve(&approver_cookie, &device.code, &ip))
+            .await
+            .expect("approve a fresh code");
+        assert_eq!(approval.status(), StatusCode::SEE_OTHER);
+        let consumed = app
+            .clone()
+            .oneshot(get_request(
+                "/auth/device/status",
+                Some(&format!(
+                    "{}={}",
+                    crate::device::DEVICE_COOKIE,
+                    device.secret
+                )),
+            ))
+            .await
+            .expect("consume the code");
+        assert_eq!(json(consumed).await["status"], "approved");
+        let used = app
+            .clone()
+            .oneshot(get_request(
+                &format!("/auth/device?code={}", device.code),
+                Some(&approver_cookie),
+            ))
+            .await
+            .expect("preview a used code");
+        assert_eq!(used.status(), StatusCode::GONE);
+    }
+
+    /// The create route is unauthenticated: one address gets a budget, and the
+    /// budget is a plain 429 rather than a new code.
+    #[tokio::test]
+    async fn creating_device_codes_is_rate_limited_per_address() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the device create rate limit");
+            return;
+        };
+        let state = test_state(&pool, test_static_root(), 1);
+        let app = router(state);
+        let ip = crate::testdb::unique("ip");
+
+        for attempt in 0..20 {
+            let response = app
+                .clone()
+                .oneshot(with_headers(
+                    get_request("/auth/device", None),
+                    &[("x-forwarded-for", &ip)],
+                ))
+                .await
+                .expect("serve /auth/device");
+            assert_eq!(
+                response.status(),
+                StatusCode::OK,
+                "attempt {attempt} is within the budget"
+            );
+        }
+        let limited = app
+            .oneshot(with_headers(
+                get_request("/auth/device", None),
+                &[("x-forwarded-for", &ip)],
+            ))
+            .await
+            .expect("serve the over-budget request");
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    /// A recited phrase is a read-only door into one person's pages: it sets no
+    /// cookie, cannot reach the API, and another person's phrase is a 404.
+    #[tokio::test]
+    async fn a_recited_phrase_opens_only_its_owners_pages_without_a_session() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the recited-word door");
+            return;
+        };
+        let alice = crate::testdb::unique("alice");
+        let bob = crate::testdb::unique("bob");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let alice_cookie = cookie(&key, &alice);
+        let bob_cookie = cookie(&key, &bob);
+        let ip = crate::testdb::unique("ip");
+
+        // Alice owns a named project; Bob's index must not list it.
+        let shared = crate::testdb::unique("Shared");
+        let created = app
+            .clone()
+            .oneshot(post_json(
+                "/api/projects",
+                Some(&alice_cookie),
+                &serde_json::json!({ "name": shared }),
+            ))
+            .await
+            .expect("create alice's project");
+        assert_eq!(created.status(), StatusCode::CREATED);
+
+        let alice_page = app
+            .clone()
+            .oneshot(agents(&alice_cookie, &ip))
+            .await
+            .expect("alice's agent index");
+        assert_eq!(alice_page.status(), StatusCode::OK);
+        let alice_page = html(alice_page).await;
+        assert!(
+            alice_page.contains("Recite these five words"),
+            "the signed-in page shows the phrase"
+        );
+        let alice_phrase = phrase_on(&alice_page);
+
+        // The model's door: no cookie in, no cookie out.
+        let recited = app
+            .clone()
+            .oneshot(get_request(&format!("/a/{alice_phrase}"), None))
+            .await
+            .expect("open the recited index");
+        assert_eq!(recited.status(), StatusCode::OK);
+        assert_eq!(
+            recited.headers().get(header::CACHE_CONTROL),
+            Some(&HeaderValue::from_static("no-store"))
+        );
+        assert!(
+            recited.headers().get(header::SET_COOKIE).is_none(),
+            "the recited door never mints a session"
+        );
+        let recited = html(recited).await;
+        assert!(recited.contains(&shared));
+        assert!(recited.contains("read-only view"));
+        assert!(!recited.contains("station_session"));
+
+        let manual = app
+            .clone()
+            .oneshot(get_request(&format!("/a/{alice_phrase}/{shared}"), None))
+            .await
+            .expect("open alice's project manual");
+        assert_eq!(manual.status(), StatusCode::OK);
+        let manual = html(manual).await;
+        assert!(manual.contains("your operating manual"));
+        assert!(manual.contains("read-only view"));
+
+        // Nothing write-shaped: the API wants a session, and a POST to the
+        // recited page is not a route.
+        let api = app
+            .clone()
+            .oneshot(get_request("/api/projects", None))
+            .await
+            .expect("the API without a session");
+        assert_eq!(api.status(), StatusCode::UNAUTHORIZED);
+        let mut post = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/a/{alice_phrase}"))
+            .body(Body::empty())
+            .expect("a POST request");
+        post.headers_mut()
+            .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
+        let posted = app
+            .clone()
+            .oneshot(post)
+            .await
+            .expect("POST to the recited page");
+        assert_eq!(posted.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        // Bob's phrase is Bob's: Alice's project is not on it, and her
+        // project name is a 404 through it.
+        let bob_page = app
+            .clone()
+            .oneshot(agents(&bob_cookie, &ip))
+            .await
+            .expect("bob's agent index");
+        let bob_phrase = phrase_on(&html(bob_page).await);
+        assert_ne!(bob_phrase, alice_phrase);
+        let bob_index = app
+            .clone()
+            .oneshot(get_request(&format!("/a/{bob_phrase}"), None))
+            .await
+            .expect("open bob's recited index");
+        assert_eq!(bob_index.status(), StatusCode::OK);
+        assert!(!html(bob_index).await.contains(&shared));
+        let stolen = app
+            .oneshot(get_request(&format!("/a/{bob_phrase}/{shared}"), None))
+            .await
+            .expect("bob's phrase asks for alice's project");
+        assert_eq!(stolen.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// Rotation replaces the phrase and kills the old URL immediately; an
+    /// expired phrase is gone, and a phrase nobody made is not found.
+    #[tokio::test]
+    async fn rotating_a_phrase_ends_the_previous_one() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("phrase rotation");
+            return;
+        };
+        let alice = crate::testdb::unique("alice");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let alice_cookie = cookie(&key, &alice);
+        let ip = crate::testdb::unique("ip");
+
+        let first = phrase_on(
+            &html(
+                app.clone()
+                    .oneshot(agents(&alice_cookie, &ip))
+                    .await
+                    .expect("the first agent index"),
+            )
+            .await,
+        );
+
+        // A page view is not a rotation: the same phrase comes back.
+        let again = phrase_on(
+            &html(
+                app.clone()
+                    .oneshot(agents(&alice_cookie, &ip))
+                    .await
+                    .expect("the agent index again"),
+            )
+            .await,
+        );
+        assert_eq!(again, first, "a reload shows the phrase it already has");
+
+        let rotated = app
+            .clone()
+            .oneshot(with_headers(
+                post_form("/agents/rotate", Some(&alice_cookie), ""),
+                &[("x-forwarded-for", &ip)],
+            ))
+            .await
+            .expect("rotate the phrase");
+        assert_eq!(rotated.status(), StatusCode::SEE_OTHER);
+
+        let second = phrase_on(
+            &html(
+                app.clone()
+                    .oneshot(agents(&alice_cookie, &ip))
+                    .await
+                    .expect("the rotated agent index"),
+            )
+            .await,
+        );
+        assert_ne!(second, first);
+        let old = app
+            .clone()
+            .oneshot(get_request(&format!("/a/{first}"), None))
+            .await
+            .expect("open the old phrase");
+        assert_eq!(old.status(), StatusCode::GONE);
+        let new = app
+            .clone()
+            .oneshot(get_request(&format!("/a/{second}"), None))
+            .await
+            .expect("open the new phrase");
+        assert_eq!(new.status(), StatusCode::OK);
+
+        // Expiry, without waiting a day.
+        sqlx::query!(
+            "UPDATE agent_phrases SET expires_at = now() - interval '1 minute'
+             WHERE phrase_hash = $1",
+            crate::phrase::hash(&second)
+        )
+        .execute(&pool)
+        .await
+        .expect("expire the phrase");
+        let expired = app
+            .clone()
+            .oneshot(get_request(&format!("/a/{second}"), None))
+            .await
+            .expect("open the expired phrase");
+        assert_eq!(expired.status(), StatusCode::GONE);
+
+        // Nobody made this one, and a malformed one is not a lookup.
+        let unknown = app
+            .clone()
+            .oneshot(get_request("/a/zinc-zephyr-zebra-yarn-yacht", None))
+            .await
+            .expect("open a phrase nobody made");
+        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+        let malformed = app
+            .oneshot(get_request("/a/not-a-phrase", None))
+            .await
+            .expect("open a malformed phrase");
+        assert_eq!(malformed.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// The rotate button has a budget too, and a spent budget leaves the
+    /// current phrase working.
+    #[tokio::test]
+    async fn rotating_a_phrase_is_rate_limited_per_person() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the phrase rotation rate limit");
+            return;
+        };
+        let alice = crate::testdb::unique("alice");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let alice_cookie = cookie(&key, &alice);
+        let ip = crate::testdb::unique("ip");
+
+        // The index creates the first phrase, which is not a rotation.
+        let _ = app
+            .clone()
+            .oneshot(agents(&alice_cookie, &ip))
+            .await
+            .expect("the first agent index");
+
+        for attempt in 0..5 {
+            let rotated = app
+                .clone()
+                .oneshot(with_headers(
+                    post_form("/agents/rotate", Some(&alice_cookie), ""),
+                    &[("x-forwarded-for", &ip)],
+                ))
+                .await
+                .expect("rotate within the budget");
+            assert_eq!(
+                rotated.status(),
+                StatusCode::SEE_OTHER,
+                "rotation {attempt} is within the budget"
+            );
+        }
+        let limited = app
+            .clone()
+            .oneshot(with_headers(
+                post_form("/agents/rotate", Some(&alice_cookie), ""),
+                &[("x-forwarded-for", &ip)],
+            ))
+            .await
+            .expect("rotate over the budget");
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        let page = app
+            .oneshot(agents(&alice_cookie, &ip))
+            .await
+            .expect("the agent index after a spent budget");
+        assert_eq!(page.status(), StatusCode::OK);
+        assert!(html(page).await.contains("Recite these five words"));
+    }
+
+    /// A code and its secret, made through the waiting browser's own route.
+    async fn create_device_login(app: &Router) -> DeviceCode {
+        let response = app
+            .clone()
+            .oneshot(with_headers(
+                get_request("/auth/device", None),
+                &[("x-forwarded-for", &crate::testdb::unique("ip"))],
+            ))
+            .await
+            .expect("serve /auth/device");
+        assert_eq!(response.status(), StatusCode::OK);
+        let secret =
+            set_cookie(&response, crate::device::DEVICE_COOKIE).expect("the device cookie's value");
+        let page = html(response).await;
+        DeviceCode {
+            code: code_on(&page),
+            secret,
+        }
+    }
+
+    async fn create_device_code(app: &Router, ip: &str) -> String {
+        let response = app
+            .clone()
+            .oneshot(with_headers(
+                get_request("/auth/device", None),
+                &[("x-forwarded-for", ip)],
+            ))
+            .await
+            .expect("serve /auth/device");
+        assert_eq!(response.status(), StatusCode::OK);
+        code_on(&html(response).await)
+    }
+
+    struct DeviceCode {
+        code: String,
+        secret: String,
+    }
+
+    fn sha256(bytes: &[u8]) -> Vec<u8> {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(bytes).to_vec()
+    }
+
+    /// The code a waiting page displays, without its hyphen.
+    fn code_on(page: &str) -> String {
+        let marker = "class=\"code\">";
+        let start = page.find(marker).expect("a code on the page") + marker.len();
+        let end = page[start..].find('<').expect("the code's closing tag");
+        page[start..start + end].replace('-', "")
+    }
+
+    /// The phrase in the signed-in page's recited URL.
+    fn phrase_on(page: &str) -> String {
+        let marker = "https://station.test/a/";
+        let start = page.find(marker).expect("a recited URL") + marker.len();
+        let end = page[start..]
+            .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+            .unwrap_or(page.len() - start);
+        page[start..start + end].to_owned()
+    }
+
+    fn with_headers(mut request: Request<Body>, headers: &[(&'static str, &str)]) -> Request<Body> {
+        for (name, value) in headers {
+            request.headers_mut().insert(
+                axum::http::HeaderName::from_static(name),
+                HeaderValue::from_str(value).expect("a header value"),
+            );
+        }
+        request
+    }
+
+    /// An approval POST with a client address of its own, so one test does not
+    /// spend another test's per-minute budget.
+    fn approve(cookie: &str, code: &str, ip: &str) -> Request<Body> {
+        with_headers(
+            post_form(
+                "/auth/device/approve",
+                Some(cookie),
+                &format!("code={code}"),
+            ),
+            &[("x-forwarded-for", ip)],
+        )
+    }
+
+    /// A signed-in agent page with a client address of its own: the page mints
+    /// a phrase, and phrase creation is rate-limited per address.
+    fn agents(cookie: &str, ip: &str) -> Request<Body> {
+        with_headers(
+            get_request("/agents", Some(cookie)),
+            &[("x-forwarded-for", ip)],
+        )
+    }
+
+    /// A form POST, the shape the approval and rotation buttons send.
+    fn post_form(uri: &str, cookie: Option<&str>, body: &str) -> Request<Body> {
+        let mut builder = Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        if let Some(cookie) = cookie {
+            builder = builder.header(header::COOKIE, HeaderValue::from_str(cookie).expect(""));
+        }
+        builder
+            .body(Body::from(body.to_owned()))
+            .expect("a form request")
+    }
+
     /// The state every test serves from: a real pool, a model that is never
     /// asked anything, and a provider URL that is never reached unless the
     /// test Is the login round trip.
@@ -645,6 +1374,7 @@ mod tests {
                 srs_algorithm: station_srs_components::Algorithm::Frequency,
                 tutor_sentences: 1,
                 tutor_words: 1,
+                agent_phrase_hours: 24,
                 oidc: Oidc {
                     authorization_endpoint: Url::parse(&format!(
                         "http://127.0.0.1:{port}/authorize"
@@ -706,24 +1436,29 @@ mod tests {
         }
     }
 
-    /// The value a browser would hold after a Set-Cookie: everything after
-    /// the `=` up to the first attribute separator, untouched.
-    fn set_cookie(response: &Response, name: &str) -> Option<String> {
+    /// The raw Set-Cookie the browser stores, attributes included.
+    fn raw_set_cookie(response: &Response, name: &str) -> Option<String> {
         response
             .headers()
             .get_all(header::SET_COOKIE)
             .iter()
             .filter_map(|value| value.to_str().ok())
             .find(|raw| raw.starts_with(&format!("{name}=")))
-            .map(|raw| {
-                raw.split_once('=')
-                    .expect("a Set-Cookie carries a value")
-                    .1
-                    .split(';')
-                    .next()
-                    .expect("a value before the attributes")
-                    .to_owned()
-            })
+            .map(str::to_owned)
+    }
+
+    /// The value a browser would hold after a Set-Cookie: everything after
+    /// the `=` up to the first attribute separator, untouched.
+    fn set_cookie(response: &Response, name: &str) -> Option<String> {
+        raw_set_cookie(response, name).map(|raw| {
+            raw.split_once('=')
+                .expect("a Set-Cookie carries a value")
+                .1
+                .split(';')
+                .next()
+                .expect("a value before the attributes")
+                .to_owned()
+        })
     }
 
     async fn json(response: Response) -> serde_json::Value {
