@@ -217,7 +217,7 @@ pub fn App() -> impl IntoView {
         // component's `impl IntoView` is its own opaque type.
         match screen.get() {
             Screen::Paste => view! {
-                <screens::ingest::Paste set_screen settings />
+                <screens::ingest::Paste set_screen />
             }
             .into_any(),
             Screen::Projects => view! {

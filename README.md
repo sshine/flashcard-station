@@ -28,7 +28,9 @@ paste screen reads:
 1. **Indexing** — the archive: the dump lands under a project, sentences as
    lines, words into the signed-in person's dictionary, and one occurrence
    row per word linking it back to the sentence, the dump and the project it
-   came from.
+   came from. Every distinct word also joins the project's membership
+   (`project_words`): the layer that says which words the project currently
+   holds, and which an unload retires.
 1. **Dialogue hints** — only when the paste was marked "This is a
    conversation I took part in". The sliced lines go back to the gateway,
    which names the words that show a difficulty signal — repeated, asked
@@ -44,10 +46,15 @@ paste screen reads:
 1. **The report** — what the paste did, in one line.
 
 A word only becomes a card when a training session first shows it, so
-indexing a movie does not flood the deck with its whole vocabulary. A
-dialogue hint puts a suspected-difficult word earlier in that new pile while
-it has no real reviews; the weight decays to zero after three reviews, and
-FSRS itself is untouched.
+indexing a movie does not flood the deck with its whole vocabulary. The card
+is one person's memory of the word, shared by every project that holds it: a
+word trained in one film is known in the next, while each project keeps its
+own review attribution. A dialogue hint puts a suspected-difficult word
+earlier in that new pile while it has no real reviews; the weight decays to
+zero after three reviews, and FSRS itself is untouched. A load can be
+unloaded — pasted into the wrong project, or no longer part of the material —
+which retires only the memberships that load keeps alive and hides its lines;
+the words, cards and reviews stay for the restore.
 
 ## The screens
 

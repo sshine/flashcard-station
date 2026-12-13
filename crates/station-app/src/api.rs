@@ -8,11 +8,17 @@ use serde::de::DeserializeOwned;
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::JsFuture;
 
-/// One project, as the picker and the paste screen list them.
+/// One project, as the picker and the paste screen list them. `words` is the
+/// project's active vocabulary, which the picker shows so two projects with
+/// similar names can be told apart.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct Project {
     pub id: String,
     pub name: String,
+    /// Absent from the responses that only echo a project row, such as a
+    /// create or a rename.
+    #[serde(default)]
+    pub words: i64,
 }
 
 /// What a training session holds.
@@ -78,6 +84,8 @@ pub struct Job {
     pub enriched_at: Option<String>,
     pub finished_at: Option<String>,
     pub dump_id: Option<String>,
+    /// When the load this job made was unloaded, if it is.
+    pub unloaded_at: Option<String>,
 }
 
 /// A `GET`, answered as one value.
@@ -242,7 +250,18 @@ pub struct LoadView {
     pub project_id: String,
     pub project_name: String,
     pub created_at: String,
+    pub unloaded_at: Option<String>,
     pub words: Vec<DictionaryWord>,
+}
+
+/// What an unload or restore changed: how many lines, memberships and cards
+/// the load took with it, or brought back.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+pub struct LoadChange {
+    pub unloaded: bool,
+    pub sentences: i64,
+    pub words: i64,
+    pub cards: i64,
 }
 
 /// A project's whole vocabulary.

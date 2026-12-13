@@ -1,5 +1,6 @@
 //! The settings screen: the card checkboxes, and the project manager —
-//! create, rename, delete, and the one the paste screen picks by default.
+//! create, rename, delete. There is no default project: the paste screen
+//! makes the person choose every time.
 
 use leptos::prelude::*;
 
@@ -89,25 +90,12 @@ pub fn SettingsScreen(
         leptos::task::spawn_local(async move {
             match api::delete(&format!("/api/projects/{id}")).await {
                 Ok(()) => {
-                    // A deleted default is no default: the paste screen
-                    // falls back to the most recently fed project.
-                    set_settings.update(|value| {
-                        if value.default_project_id.as_deref() == Some(id.as_str()) {
-                            value.default_project_id = None;
-                        }
-                    });
-                    settings.get_untracked().save();
                     set_error.set(String::new());
                     reload();
                 }
                 Err(err) => set_error.set(err),
             }
         });
-    };
-
-    let make_default = move |id: String| {
-        set_settings.update(|value| value.default_project_id = Some(id));
-        settings.get_untracked().save();
     };
 
     let list = move || projects.get();
@@ -191,19 +179,12 @@ pub fn SettingsScreen(
                                     }
                                         .into_any()
                                 } else {
-                                    let is_default =
-                                        settings.get().default_project_id.as_deref()
-                                            == Some(id.as_str());
                                     let rename_id = id.clone();
                                     let rename_name = name.clone();
                                     let delete_id = id.clone();
-                                    let default_id = id.clone();
                                     view! {
                                         <li class="project-row">
-                                            <span class="project-name">
-                                                {name.clone()}
-                                                {if is_default { " (default)" } else { "" }}
-                                            </span>
+                                            <span class="project-name">{name.clone()}</span>
                                             <button on:click=move |_| {
                                                 set_editing.set(rename_id.clone());
                                                 set_draft.set(rename_name.clone());
@@ -211,16 +192,6 @@ pub fn SettingsScreen(
                                             <button on:click=move |_| remove(delete_id.clone())>
                                                 "delete"
                                             </button>
-                                            {if is_default {
-                                                None::<&str>.into_any()
-                                            } else {
-                                                view! {
-                                                    <button on:click=move |_| make_default(
-                                                        default_id.clone(),
-                                                    )>"make default"</button>
-                                                }
-                                                    .into_any()
-                                            }}
                                         </li>
                                     }
                                         .into_any()
@@ -242,8 +213,8 @@ pub fn SettingsScreen(
                     <button on:click=create>"add"</button>
                 </div>
                 <p class="hint">
-                    "The default is what the paste screen picks before anything has been \
-                     fed to it; the most recently fed project comes after."
+                    "The paste screen asks which project every time: a paste never \
+                     lands somewhere by default."
                 </p>
                 {move || {
                     let error = error.get();

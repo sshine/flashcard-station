@@ -1,28 +1,31 @@
 //! The paste screen: a project, a box that grows, a browser-native paste
 //! button, and the queued job's progress — which the server keeps, so this
 //! screen can leave and come back to the same paste.
+//!
+//! The project is an explicit choice: nothing is preselected, the feed button
+//! stays disabled until one is, and the picker shows each project's name and
+//! word count. A paste that landed in the wrong project was the incident this
+//! screen is shaped to prevent.
 
 use leptos::prelude::*;
 
 use crate::api::{self, Job, JobEntry, Project};
 use crate::app::Screen;
 use crate::screens::Header;
-use crate::settings::Settings;
 use crate::timer::sleep_ms;
 
 /// The key a running job's id is remembered under, so a reload or a return to
 /// this screen rejoins the paste instead of losing it.
 const JOB_KEY: &str = "flashcard-station:job";
 
-/// The key the chosen project is remembered under: the dropdown should come
-/// back the way it was left, not jump to the most recently fed project.
-const PROJECT_KEY: &str = "flashcard-station:project";
-
 /// The universal prompt's front end.
 #[component]
-pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) -> impl IntoView {
+pub fn Paste(set_screen: WriteSignal<Screen>) -> impl IntoView {
     let (projects, set_projects) = signal(Vec::<Project>::new());
     let (selected, set_selected) = signal(String::new());
+    // Whether the project list has arrived. The empty state belongs to a
+    // person with no projects, not to the moment before the fetch answers.
+    let (listed, set_listed) = signal(false);
     let (text, set_text) = signal(String::new());
     // The opt-in dialogue flag: only a conversation the learner took part in
     // is analysed for difficulty signals. Reset after each paste, so the
@@ -47,30 +50,13 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     let done = move || job.get().is_some_and(|job| job.status == "done");
 
     // A component body runs once; a plain spawn is all "fetch on mount" is.
+    // Nothing is selected here: the feed button waits for the person to pick.
     leptos::task::spawn_local(async move {
         match api::get::<Vec<Project>>("/api/projects").await {
-            Ok(list) => {
-                // The project last chosen here, then the settings default,
-                // then the most recently fed one.
-                let remembered = remembered_project();
-                let default_id = settings.get_untracked().default_project_id;
-                let pick = remembered
-                    .as_ref()
-                    .and_then(|id| list.iter().find(|project| &project.id == id))
-                    .or_else(|| {
-                        default_id
-                            .as_ref()
-                            .and_then(|id| list.iter().find(|project| &project.id == id))
-                    })
-                    .or_else(|| list.first());
-                if let Some(first) = pick {
-                    set_selected.set(first.id.clone());
-                    remember_project(&first.id);
-                }
-                set_projects.set(list);
-            }
+            Ok(list) => set_projects.set(list),
             Err(err) => set_error.set(err),
         }
+        set_listed.set(true);
     });
 
     // The widget lists the newest loads across every project, whatever the
@@ -101,9 +87,13 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                             matches!(current.status.as_str(), "done" | "failed" | "cancelled");
                         set_job.set(Some(current));
                         if terminal {
-                            // The finished load moves to the widget.
+                            // The finished load moves to the widget, and the
+                            // picker's counts move with the words it added.
                             if let Ok(list) = api::get::<Vec<JobEntry>>("/api/jobs").await {
                                 set_loads.set(list.into_iter().take(8).collect());
+                            }
+                            if let Ok(list) = api::get::<Vec<Project>>("/api/projects").await {
+                                set_projects.set(list);
                             }
                             break;
                         }
@@ -223,29 +213,56 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
         <div class="screen">
             <Header title="Paste" set_screen />
             <div class="paste">
-                <select on:change=move |event| {
-                    let project = event_target_value(&event);
-                    remember_project(&project);
-                    set_selected.set(project);
-                }>
-                    // A closure, not a call: the projects arrive after the
-                    // first render, and a static child would keep the empty
-                    // list it was built with.
-                    {move || {
-                        list()
-                            .into_iter()
-                            .map(|project| {
-                                let id = project.id.clone();
-                                let name = project.name.clone();
+                // The project picker: one card per project, its name and its
+                // active word count, the chosen one visibly pressed. A
+                // closure, not a call: the projects arrive after the first
+                // render.
+                {move || {
+                    let list = projects.get();
+                    if list.is_empty() {
+                        return listed
+                            .get()
+                            .then(|| {
                                 view! {
-                                    <option value=id.clone() selected=move || selected.get() == id>
-                                        {name}
-                                    </option>
+                                    <p class="hint">"No projects yet."</p>
+                                    <button
+                                        class="primary"
+                                        on:click=move |_| set_screen.set(Screen::Settings)
+                                    >
+                                        "Create a project"
+                                    </button>
                                 }
                             })
-                            .collect::<Vec<_>>()
-                    }}
-                </select>
+                            .into_any();
+                    }
+                    view! {
+                        <div class="project-picker" role="group" aria-label="Project">
+                            {list
+                                .into_iter()
+                                .map(|project| {
+                                    let chosen = project.id.clone();
+                                    let pick = project.id.clone();
+                                    view! {
+                                        <button
+                                            class="project-choice"
+                                            aria-pressed=move || {
+                                                (selected.get() == chosen).to_string()
+                                            }
+                                            disabled=running
+                                            on:click=move |_| set_selected.set(pick.clone())
+                                        >
+                                            <span class="project-name">{project.name}</span>
+                                            <span class="project-count">
+                                                {format!("{} words", project.words)}
+                                            </span>
+                                        </button>
+                                    }
+                                })
+                                .collect::<Vec<_>>()}
+                        </div>
+                    }
+                        .into_any()
+                }}
 
                 <textarea
                     placeholder="Paste anything: a sentence, a chapter, a film's subtitles…"
@@ -275,13 +292,15 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                     <button
                         class="primary"
                         on:click=feed
-                        disabled=move || running() || done()
+                        disabled=move || running() || done() || selected.get().is_empty()
                     >
                         {move || {
                             if done() {
                                 "Done"
                             } else if running() {
                                 "Working…"
+                            } else if selected.get().is_empty() {
+                                "Pick a project"
                             } else {
                                 "Feed it"
                             }
@@ -567,15 +586,5 @@ fn remember(id: &str) {
 fn forget() {
     if let Some(storage) = storage() {
         let _ = storage.remove_item(JOB_KEY);
-    }
-}
-
-fn remembered_project() -> Option<String> {
-    storage()?.get_item(PROJECT_KEY).ok().flatten()
-}
-
-fn remember_project(id: &str) {
-    if let Some(storage) = storage() {
-        let _ = storage.set_item(PROJECT_KEY, id);
     }
 }

@@ -8,11 +8,6 @@ pub struct Settings {
     pub show_pinyin: bool,
     /// Show the definition on the back of a card.
     pub show_definition: bool,
-    /// The project the paste screen picks before anything is fed to it.
-    /// Absent until the settings screen names one, so a fresh install
-    /// falls back to the most recently fed project instead.
-    #[serde(default)]
-    pub default_project_id: Option<String>,
     /// How many cards one training set holds.
     #[serde(default = "default_session_size")]
     pub session_size: i64,
@@ -53,7 +48,6 @@ impl Default for Settings {
         Settings {
             show_pinyin: true,
             show_definition: true,
-            default_project_id: None,
             session_size: default_session_size(),
         }
     }

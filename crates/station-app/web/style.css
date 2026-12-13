@@ -106,6 +106,31 @@ button:disabled {
   color: var(--muted);
 }
 
+/* A row of actions; wraps rather than overflowing at 390 px. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* A small state marker, as the loads lists use for an unloaded load. */
+.badge {
+  flex: none;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.4rem;
+  background: var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.badge.unloaded {
+  color: var(--hard);
+}
+
+.icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
 /* --- paste ------------------------------------------------------------ */
 
 .paste {
@@ -202,8 +227,17 @@ button:disabled {
   color: var(--muted);
 }
 
+.loads li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
 .loads .load-row {
   display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
   gap: 0.75rem;
   align-items: baseline;
   width: 100%;
@@ -216,6 +250,13 @@ button:disabled {
   cursor: pointer;
 }
 
+/* The restore beside an unloaded row: the action without opening the page. */
+.loads .load-restore {
+  flex: none;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.85rem;
+}
+
 .loads .load-row:disabled {
   cursor: default;
   opacity: 0.75;
@@ -223,6 +264,7 @@ button:disabled {
 
 .loads .when {
   flex: none;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -233,8 +275,10 @@ button:disabled {
   font-weight: 500;
 }
 
+/* The report is the row's second line: squeezed between the date, the
+   project, the badge and the restore it was a two-word column. */
 .loads .what {
-  flex: 1;
+  flex: 1 1 100%;
 }
 
 /* Dictionary pages. */
@@ -269,6 +313,42 @@ button:disabled {
 }
 
 /* --- project picker ---------------------------------------------------- */
+
+/* The paste screen's project cards: the name, its word count, and a pressed
+   state that is visible without a dropdown arrow. */
+.project-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.project-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  flex: 1 1 9rem;
+  padding: 0.6rem 0.9rem;
+  text-align: left;
+}
+
+.project-choice .project-name {
+  font-weight: 600;
+}
+
+.project-choice .project-count {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.project-choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.project-choice[aria-pressed="true"] .project-count {
+  color: var(--accent);
+}
 
 .picker {
   display: flex;
