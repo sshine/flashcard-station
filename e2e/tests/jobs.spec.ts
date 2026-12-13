@@ -127,3 +127,61 @@ test("the project survives a visit, and a finished load moves to the history", a
   await expect(page.locator(".paste select")).toHaveValue(project.id);
   await expect(page.locator(".loads")).toContainText("Indexed");
 });
+
+test("dialogue analysis is opt-in, and the agent page shows its hints separately", async ({
+  context,
+  page,
+}) => {
+  async function feed(name: string, conversation: boolean) {
+    const created = await context.request.post(`${BASE}/api/projects`, {
+      data: { name },
+    });
+    expect(created.status()).toBe(201);
+    const project = (await created.json()) as { id: string };
+
+    // Leave and return so the paste screen remounts and fetches the project
+    // that was just created; a same-hash goto would keep the stale list.
+    await page.goto("/app#settings");
+    await expect(page.locator(".settings")).toBeVisible();
+    await page.goto("/app#paste");
+    await expect(page.locator(".paste select option").first()).toBeAttached();
+    await page.selectOption(".paste select", project.id);
+    await page.fill(".paste textarea", TEXT);
+    const checkbox = page.locator(".paste .dialogue input[type=checkbox]");
+    await expect(checkbox).not.toBeChecked();
+    if (conversation) {
+      await checkbox.check();
+    }
+    await page.getByRole("button", { name: "Feed it" }).click();
+    await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // The opt-in is reset for the next paste, whichever way this one went.
+    await page.goto("/app#paste");
+    await expect(page.locator(".paste .dialogue input[type=checkbox]")).not.toBeChecked();
+
+    const jobs = (await (
+      await context.request.get(`${BASE}/api/projects/${project.id}/jobs`)
+    ).json()) as { dialogue: boolean; status: string }[];
+    expect(jobs[0].status).toBe("done");
+    return { project, job: jobs[0] };
+  }
+
+  // Without the checkbox: an ordinary paste, no dialogue flag, and no
+  // suspected-difficult section on the project's agent page.
+  const plain = await feed("Plain", false);
+  expect(plain.job.dialogue).toBe(false);
+  const plainPage = await context.request.get(`${BASE}/agents/Plain`);
+  expect(await plainPage.text()).not.toContain("Suspected difficult");
+
+  // With it: the job says dialogue, and the mock gateway's hint lands on the
+  // agent page under its own heading.
+  const dialogue = await feed("Dialogue", true);
+  expect(dialogue.job.dialogue).toBe(true);
+  const dialoguePage = await context.request.get(`${BASE}/agents/Dialogue`);
+  expect(dialoguePage.status()).toBe(200);
+  const html = await dialoguePage.text();
+  expect(html).toContain("Suspected difficult");
+  expect(html).toContain("repeated");
+});
