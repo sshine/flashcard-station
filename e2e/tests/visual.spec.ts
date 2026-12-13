@@ -62,5 +62,31 @@ test("the screens at phone and desktop sizes", async ({ page, context }) => {
       path: `${OUT}/training-${name}.png`,
       fullPage: true,
     });
+
+    // The agent page is where the five-word read-only URL lives.
+    await page.goto("/agents");
+    await expect(
+      page.getByText("Read-only link for a visiting model"),
+    ).toBeVisible();
+    await page.screenshot({ path: `${OUT}/agents-${name}.png`, fullPage: true });
   }
+});
+
+// The device page is what a second screen shows before it is signed in: a QR,
+// a code, and a promise that it expires. It is worth looking at at both sizes
+// because the QR is a fixed square in a narrow column.
+test("the device sign-in page at phone and desktop sizes", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  for (const [name, size] of sizes) {
+    await page.setViewportSize(size);
+    await page.goto("/auth/device");
+    await expect(page.locator(".qr svg")).toBeVisible();
+    await expect(page.locator(".code")).toHaveText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    await page.screenshot({
+      path: `${OUT}/device-${name}.png`,
+      fullPage: true,
+    });
+  }
+  await context.close();
 });

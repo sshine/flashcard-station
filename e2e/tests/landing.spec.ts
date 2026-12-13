@@ -28,6 +28,9 @@ test("signed out, the page explains the station and offers the login", async ({
   await expect(
     page.getByRole("link", { name: "Agent instructions" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Sign in with another device" }),
+  ).toHaveAttribute("href", "/auth/device");
   await expect(page.getByRole("link", { name: "Log out" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open the app" })).toHaveCount(0);
 });
