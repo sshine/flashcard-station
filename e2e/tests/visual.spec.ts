@@ -5,7 +5,7 @@
 // Files land in `.playwright-mcp/visual/`, which is gitignored.
 import { test, expect } from "@playwright/test";
 import path from "node:path";
-import { sessionCookie } from "./session";
+import { BASE, sessionCookie } from "./session";
 
 const OUT = path.resolve(__dirname, "../../.playwright-mcp/visual");
 
@@ -15,24 +15,52 @@ const sizes = [
 ] as const;
 
 test("the screens at phone and desktop sizes", async ({ page, context }) => {
-  await context.addCookies([sessionCookie()]);
   for (const [name, size] of sizes) {
     await page.setViewportSize(size);
 
-    await page.goto("/app");
-    await expect(page.locator(".home")).toBeVisible();
-    await page.screenshot({ path: `${OUT}/home-${name}.png`, fullPage: true });
+    // The one entry, both ways round: the login state is in the markup.
+    await context.clearCookies();
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: "Log in" })).toBeVisible();
+    await page.screenshot({
+      path: `${OUT}/landing-signed-out-${name}.png`,
+      fullPage: true,
+    });
 
-    await page.goto("/app#paste");
+    await context.addCookies([sessionCookie()]);
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: "Log out" })).toBeVisible();
+    await page.screenshot({
+      path: `${OUT}/landing-signed-in-${name}.png`,
+      fullPage: true,
+    });
+
+    // A bare /app opens the paste screen, and the URL says so.
+    await page.goto("/app");
     await expect(page.locator(".paste select option").first()).toBeAttached();
+    await expect(page).toHaveURL(/#paste$/);
     await page.screenshot({ path: `${OUT}/paste-${name}.png`, fullPage: true });
 
     await page.goto("/app#settings");
     await expect(page.locator(".project-row").first()).toBeVisible();
-    await page.screenshot({ path: `${OUT}/settings-${name}.png`, fullPage: true });
+    await page.screenshot({
+      path: `${OUT}/settings-${name}.png`,
+      fullPage: true,
+    });
 
     await page.goto("/app#stats");
     await expect(page.locator(".totals .total").first()).toBeVisible();
     await page.screenshot({ path: `${OUT}/stats-${name}.png`, fullPage: true });
+
+    // A fragment two levels deep: a project's training screen.
+    const projects = (await (
+      await context.request.get(`${BASE}/api/projects`)
+    ).json()) as { id: string }[];
+    await page.goto(`/app#training/${projects[0].id}`);
+    await expect(page.getByRole("heading", { name: "Training" })).toBeVisible();
+    await page.screenshot({
+      path: `${OUT}/training-${name}.png`,
+      fullPage: true,
+    });
   }
 });

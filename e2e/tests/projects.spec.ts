@@ -1,4 +1,5 @@
-// The project list, the paste picker, and the screens as URLs.
+// The app's entry, the project list, the paste picker, and the screens as
+// URLs.
 //
 // The session is minted here, not logged in: the OIDC round trip belongs to
 // Zitadel's own suite, and these tests are about what the app does once a
@@ -20,13 +21,15 @@ test.beforeEach(async ({ context }) => {
   }
 });
 
-async function home(page: Page) {
+/// A bare `/app` opens the paste screen, because the seeded archive has a
+/// project to paste into.
+async function start(page: Page) {
   await page.goto("/app");
-  await expect(page.locator(".home")).toBeVisible();
+  await expect(page.locator(".paste")).toBeVisible();
 }
 
 async function settings(page: Page) {
-  await home(page);
+  await start(page);
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.locator(".settings")).toBeVisible();
 }
@@ -46,17 +49,18 @@ test("creating a project shows it at once", async ({ page }) => {
 });
 
 test("the paste screen offers the projects", async ({ page }) => {
-  await home(page);
-  await page.getByRole("button", { name: "Paste text" }).click();
+  await start(page);
   await expect(page.locator(".paste select option")).toHaveCount(1);
   await expect(page.locator(".paste select option").first()).toContainText("Main");
 });
 
 test("every screen has a URL that follows it", async ({ page }) => {
-  await home(page);
-  await page.getByRole("button", { name: "Paste text" }).click();
+  await start(page);
   await expect(page).toHaveURL(/#paste$/);
-  await page.getByRole("button", { name: "back" }).click();
+  await page.getByRole("button", { name: "Projects" }).click();
+  await expect(page).toHaveURL(/#projects$/);
+  await page.getByRole("button", { name: "Stats" }).click();
+  await expect(page).toHaveURL(/#stats$/);
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page).toHaveURL(/#settings$/);
 });
@@ -65,4 +69,28 @@ test("a URL opens the screen it names", async ({ page }) => {
   await page.goto("/app#settings");
   await expect(page.locator(".settings")).toBeVisible();
   await expect(page.locator(".project-row")).toHaveCount(1);
+});
+
+// Last in the file, and restore the seeded project whatever happens: the
+// other files assume "Main" exists.
+test("with no project, /app opens the picker and says how to make one", async ({
+  page,
+  context,
+}) => {
+  const projects = (await (
+    await context.request.get(`${BASE}/api/projects`)
+  ).json()) as { id: string }[];
+  try {
+    for (const project of projects) {
+      await context.request.delete(`${BASE}/api/projects/${project.id}`);
+    }
+    await page.goto("/app");
+    await expect(page).toHaveURL(/#projects$/);
+    await expect(page.locator(".hint")).toContainText("No projects yet");
+    await expect(page.locator(".paste")).toHaveCount(0);
+  } finally {
+    await context.request.post(`${BASE}/api/projects`, {
+      data: { name: "Main" },
+    });
+  }
 });
