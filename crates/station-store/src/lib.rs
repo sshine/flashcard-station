@@ -20,6 +20,7 @@
 mod cache;
 mod dictionary;
 mod error;
+mod helpers;
 mod hints;
 mod holdout;
 mod ingest;
@@ -39,6 +40,7 @@ pub use dictionary::{
     words_of_project,
 };
 pub use error::StoreError;
+pub use helpers::{HelperCard, HelperSet, HelperWord, word_helpers};
 pub use hints::{
     HintTarget, WordHint, WordHintDraft, dump_hint_targets, insert_hints, project_hints,
 };

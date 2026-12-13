@@ -15,6 +15,7 @@ use crate::StoreError;
 /// One word as a dictionary page shows it.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct DictionaryWord {
+    pub word_id: Uuid,
     pub hanzi: String,
     pub pinyin: Option<String>,
     pub gloss: Option<String>,
@@ -241,7 +242,7 @@ pub async fn words_of_dump(
 ) -> Result<Vec<DictionaryWord>, StoreError> {
     let words = sqlx::query_as!(
         DictionaryWord,
-        r#"SELECT w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
+        r#"SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
                   count(*) AS "occurrences!"
            FROM word_occurrences o
            JOIN words w ON w.id = o.word_id
@@ -270,7 +271,7 @@ pub async fn words_of_project(
     crate::ensure_project(pool, owner_id, project_id).await?;
     let words = sqlx::query_as!(
         DictionaryWord,
-        r#"SELECT w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
+        r#"SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
                   count(o.sentence_id) AS "occurrences!"
            FROM project_words pw
            JOIN words w ON w.id = pw.word_id

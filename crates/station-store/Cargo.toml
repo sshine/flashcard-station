@@ -11,6 +11,7 @@ homepage.workspace = true
 
 [dependencies]
 station-srs = { workspace = true }
+station-srs-components = { workspace = true }
 hanconv = { workspace = true }
 sqlx = { workspace = true, features = [
   "runtime-tokio",

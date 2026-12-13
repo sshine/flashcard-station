@@ -146,8 +146,8 @@ test("dialogue analysis is opt-in, and the agent page shows its hints separately
     await page.goto("/app#settings");
     await expect(page.locator(".settings")).toBeVisible();
     await page.goto("/app#paste");
-    await expect(page.locator(".paste select option").first()).toBeAttached();
-    await page.selectOption(".paste select", project.id);
+    await expect(page.locator(".project-choice").first()).toBeAttached();
+    await page.locator(".project-choice").filter({ hasText: name }).first().click();
     await page.fill(".paste textarea", TEXT);
     const checkbox = page.locator(".paste .dialogue input[type=checkbox]");
     await expect(checkbox).not.toBeChecked();

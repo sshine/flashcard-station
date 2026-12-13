@@ -451,6 +451,39 @@ mod tests {
             .expect("a job id")
             .to_owned();
 
+        // A word for the cross-owner word route: Alice indexes 牙膏 and 牙刷,
+        // and Bob must not be able to ask for either through her project.
+        let alice_user = station_store::resolve_user(&pool, &alice)
+            .await
+            .expect("alice's account");
+        let project_uuid = project_id
+            .parse::<uuid::Uuid>()
+            .expect("the project id is a uuid");
+        let sliced = station_store::SlicedDump {
+            sentences: vec![station_store::SlicedSentence {
+                text: "我买牙膏和牙刷。".to_owned(),
+                words: vec!["牙膏".to_owned(), "牙刷".to_owned()],
+            }],
+        };
+        station_store::index_dump(
+            &pool,
+            alice_user.id,
+            project_uuid,
+            "我买牙膏和牙刷。",
+            &sliced,
+            false,
+        )
+        .await
+        .expect("index alice's words");
+        let alice_words = station_store::words_of_project(&pool, alice_user.id, project_uuid)
+            .await
+            .expect("alice's dictionary");
+        let word_id = alice_words
+            .iter()
+            .find(|word| word.hanzi == "牙膏")
+            .expect("牙膏 is in alice's dictionary")
+            .word_id;
+
         let checks: Vec<(String, Method, Option<serde_json::Value>)> = vec![
             (
                 format!("/api/projects/{project_id}/queue"),
@@ -459,6 +492,11 @@ mod tests {
             ),
             (
                 format!("/api/projects/{project_id}/dictionary"),
+                Method::GET,
+                None,
+            ),
+            (
+                format!("/api/projects/{project_id}/words/{word_id}/helpers"),
                 Method::GET,
                 None,
             ),
@@ -516,6 +554,33 @@ mod tests {
                 "{method} {uri} must look missing to another owner, not forbidden"
             );
         }
+
+        // Alice's own word route answers, with the shared-character helper
+        // 牙刷; a word id that is not in her project is missing.
+        let helper_response = app
+            .clone()
+            .oneshot(get_request(
+                &format!("/api/projects/{project_id}/words/{word_id}/helpers"),
+                Some(&alice_cookie),
+            ))
+            .await
+            .expect("alice asks for her word's helpers");
+        assert_eq!(helper_response.status(), StatusCode::OK);
+        let helper_body = json(helper_response).await;
+        assert_eq!(helper_body["target"]["hanzi"], "牙膏");
+        assert_eq!(helper_body["helpers"][0]["hanzi"], "牙刷");
+        assert_eq!(helper_body["helpers"][0]["kind"], "shared-character");
+
+        let unknown_word = uuid::Uuid::new_v4();
+        let missing = app
+            .clone()
+            .oneshot(get_request(
+                &format!("/api/projects/{project_id}/words/{unknown_word}/helpers"),
+                Some(&alice_cookie),
+            ))
+            .await
+            .expect("alice asks for a word that is not there");
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 
         // Bob's job list is his own, and his stats count his own projects.
         let jobs = json(

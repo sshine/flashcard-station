@@ -8,7 +8,7 @@
 use station_srs::{Parameters, Scheduler};
 use station_store::{
     SlicedDump, SlicedSentence, cache_word, cached_word, create_project, ensure_project,
-    index_dump, list_projects, project_by_id, resolve_user, sign_in, user_by_subject,
+    index_dump, list_projects, project_by_id, resolve_user, sign_in, user_by_subject, word_helpers,
     words_of_project, words_without_dictionary,
 };
 use uuid::Uuid;
@@ -202,6 +202,151 @@ async fn the_dictionary_cache_is_shared_but_words_are_not() {
             .expect("read the cache")
             .is_none(),
         "an ambiguous folded form matches neither word"
+    );
+}
+
+/// Helper cards are footholds from one owner's own dictionary: 牙膏 gets the
+/// known 牙刷, the list is deterministic and capped, a word with no foothold
+/// stands alone, and another owner (or another project) sees nothing.
+#[tokio::test]
+async fn helper_cards_are_footholds_from_one_owners_dictionary() {
+    let Some(pool) = pool().await else {
+        skipped("helper cards");
+        return;
+    };
+    let alice = sign_in(&pool, &unique("alice-helpers"), None, None)
+        .await
+        .expect("sign alice in");
+    let bob = sign_in(&pool, &unique("bob-helpers"), None, None)
+        .await
+        .expect("sign bob in");
+    let alice_project = list_projects(&pool, alice.id).await.expect("alice's")[0].id;
+    let bob_project = list_projects(&pool, bob.id).await.expect("bob's")[0].id;
+
+    let sliced = SlicedDump {
+        sentences: vec![SlicedSentence {
+            text: "我买牙膏和牙刷。".to_owned(),
+            words: vec!["牙膏".to_owned(), "牙刷".to_owned()],
+        }],
+    };
+    index_dump(
+        &pool,
+        alice.id,
+        alice_project,
+        "我买牙膏和牙刷。",
+        &sliced,
+        false,
+    )
+    .await
+    .expect("index alice's words");
+    let words = words_of_project(&pool, alice.id, alice_project)
+        .await
+        .expect("alice's dictionary");
+    let target = words
+        .iter()
+        .find(|word| word.hanzi == "牙膏")
+        .expect("牙膏 is in the dictionary");
+    let toothbrush = words
+        .iter()
+        .find(|word| word.hanzi == "牙刷")
+        .expect("牙刷 is in the dictionary");
+
+    let first = word_helpers(&pool, alice.id, alice_project, target.word_id)
+        .await
+        .expect("牙膏's helpers");
+    assert_eq!(first.target.hanzi, "牙膏");
+    assert!(first.helpers.len() <= 2, "helpers are capped");
+    assert!(
+        first
+            .helpers
+            .iter()
+            .any(|helper| helper.word.hanzi == "牙刷" && helper.kind == "shared-character"),
+        "牙刷 shares 牙 and is a foothold: {first:?}"
+    );
+
+    // The same inputs pick the same helpers.
+    let again = word_helpers(&pool, alice.id, alice_project, target.word_id)
+        .await
+        .expect("牙膏's helpers again");
+    assert_eq!(first, again);
+
+    // Asking for helpers writes nothing: a helper is read-only and no card
+    // exists until a training session shows the word.
+    let before_cards = station_store::stats(&pool, alice.id, alice_project, chrono::Utc::now())
+        .await
+        .expect("the project's stats")
+        .cards;
+    assert_eq!(before_cards, 0, "reading helpers creates no cards");
+
+    // A real review makes 牙刷 known, and a known foothold comes first.
+    let scheduler = Scheduler::new(Parameters::fsrs6(), 0.9).expect("scheduler");
+    station_store::review_word(
+        &pool,
+        alice.id,
+        alice_project,
+        toothbrush.word_id,
+        station_srs::Rating::Good,
+        chrono::Utc::now(),
+        &scheduler,
+    )
+    .await
+    .expect("alice reviews 牙刷");
+    let after_review = word_helpers(&pool, alice.id, alice_project, target.word_id)
+        .await
+        .expect("牙膏's helpers after a review");
+    assert_eq!(
+        after_review
+            .helpers
+            .first()
+            .map(|helper| helper.word.hanzi.as_str()),
+        Some("牙刷"),
+        "the known word is the first foothold"
+    );
+
+    // A word that no candidate can help stands alone.
+    let lonely_project = create_project(&pool, alice.id, &unique("Lonely"))
+        .await
+        .expect("a project of its own")
+        .id;
+    let lonely = SlicedDump {
+        sentences: vec![SlicedSentence {
+            text: "龙。".to_owned(),
+            words: vec!["龙".to_owned()],
+        }],
+    };
+    index_dump(&pool, alice.id, lonely_project, "龙。", &lonely, false)
+        .await
+        .expect("index the lonely word");
+    let lonely_words = words_of_project(&pool, alice.id, lonely_project)
+        .await
+        .expect("the lonely dictionary");
+    let alone = word_helpers(&pool, alice.id, lonely_project, lonely_words[0].word_id)
+        .await
+        .expect("the lonely word's helpers");
+    assert!(
+        alone.helpers.is_empty(),
+        "a target with no foothold is shown alone"
+    );
+
+    // Another owner's project is missing, and so is another owner's word in a
+    // project of Bob's own.
+    assert!(
+        word_helpers(&pool, bob.id, alice_project, target.word_id)
+            .await
+            .is_err(),
+        "bob cannot read alice's project"
+    );
+    assert!(
+        word_helpers(&pool, bob.id, bob_project, target.word_id)
+            .await
+            .is_err(),
+        "bob cannot read alice's word in his own project"
+    );
+    assert!(
+        word_helpers(&pool, alice.id, lonely_project, target.word_id)
+            .await
+            .is_err(),
+        "a word outside the project is not in its dictionary"
     );
 }
 

@@ -44,6 +44,7 @@ pub fn router() -> Router<AppState> {
             axum::routing::post(restore_load),
         )
         .route("/projects/{id}/dictionary", get(project_dictionary))
+        .route("/projects/{id}/words/{word_id}/helpers", get(word_helpers))
         .route("/stats", get(statistics))
         .route("/holdout", get(holdout))
         .route("/holdout/probes", get(probes).post(probe))
@@ -418,6 +419,21 @@ async fn project_dictionary(
         .ok_or_else(|| ApiError::not_found("no such project"))?;
     let words = station_store::words_of_project(&state.pool, user.id, project_id).await?;
     Ok(Json(DictionaryView { project, words }))
+}
+
+/// `GET /api/projects/{id}/words/{word_id}/helpers`: a word's footholds in the
+/// caller's own dictionary.
+///
+/// The target is returned with its helpers; an empty helper list means the
+/// word stands alone. Helpers are never cards: nothing here writes a row.
+async fn word_helpers(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path((project_id, word_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<station_store::HelperSet>, ApiError> {
+    Ok(Json(
+        station_store::word_helpers(&state.pool, user.id, project_id, word_id).await?,
+    ))
 }
 
 #[derive(Debug, Deserialize)]

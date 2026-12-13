@@ -75,7 +75,7 @@ test("the landing page opens the app, and a deep fragment opens its screen", asy
   await page.goto("/");
   await page.getByRole("link", { name: "Open the app" }).click();
   await expect(page).toHaveURL(/\/app#paste$/);
-  await expect(page.locator(".paste select option").first()).toBeAttached();
+  await expect(page.locator(".project-choice").first()).toBeAttached();
 
   // Two levels deep: the fragment carries the project id, and the app
   // resolves the project behind it like any other cold link.

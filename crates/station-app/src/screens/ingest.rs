@@ -203,8 +203,6 @@ pub fn Paste(set_screen: WriteSignal<Screen>) -> impl IntoView {
         }
     };
 
-    let list = move || projects.get();
-
     let toggle_dialogue = move |_| {
         set_dialogue.update(|value| *value = !*value);
     };
