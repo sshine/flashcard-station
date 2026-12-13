@@ -69,6 +69,10 @@ oidc:
     existingSecret: ""
 
 training:
+  # Which new-word order the queue serves: `fsrs6` keeps the harvested order,
+  # `components` uses the experimental compounding/component graph. Review
+  # scheduling is FSRS-6 either way.
+  srsAlgorithm: fsrs6
   # FSRS's requested retention: the odds of recall a card is scheduled to
   # still have when it comes back.
   desiredRetention: 0.9

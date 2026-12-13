@@ -82,6 +82,7 @@ spec:
             - --base-url={{ .Values.publicBaseUrl }}
             - --llm-model={{ .Values.llm.model }}
             - --llm-max-tokens={{ int64 .Values.llm.maxTokens }}
+            - --srs-algorithm={{ .Values.training.srsAlgorithm }}
             - --desired-retention={{ .Values.training.desiredRetention }}
             - --max-new-cards={{ int64 .Values.training.maxNewCards }}
             - --max-due-cards={{ int64 .Values.training.maxDueCards }}
