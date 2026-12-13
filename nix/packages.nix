@@ -29,7 +29,10 @@
         src = ../.;
         filter =
           path: type:
-          craneLib.filterCargoSources path type || lib.hasInfix ".sqlx" path || lib.hasSuffix ".sql" path;
+          craneLib.filterCargoSources path type
+          || lib.hasInfix ".sqlx" path
+          || lib.hasSuffix ".sql" path
+          || lib.hasSuffix ".txt" path;
       };
 
       version = (lib.importTOML ../Cargo.toml).workspace.package.version;
