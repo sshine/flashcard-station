@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,\n                  j.enriched, j.note, j.error, j.created_at,\n                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id\n           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id\n           WHERE j.id = $1 AND p.owner_id = $2",
+  "query": "SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS \"dialogue!\",\n                  j.status, j.phase, j.sentences, j.words, j.new_words,\n                  j.enriched, j.note, j.error, j.created_at,\n                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id\n           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id\n           WHERE j.id = $1 AND p.owner_id = $2",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,12 @@
       },
       {
         "ordinal": 2,
+        "name": "dialogue!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
         "name": "status",
         "type_info": "Text",
         "origin": {
@@ -37,7 +43,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "phase",
         "type_info": "Text",
         "origin": {
@@ -48,7 +54,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "sentences",
         "type_info": "Int4",
         "origin": {
@@ -59,7 +65,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "words",
         "type_info": "Int4",
         "origin": {
@@ -70,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "new_words",
         "type_info": "Int4",
         "origin": {
@@ -81,7 +87,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "enriched",
         "type_info": "Int8",
         "origin": {
@@ -92,7 +98,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -103,7 +109,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -114,7 +120,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -125,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "started_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -136,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "sliced_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -147,7 +153,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "indexed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +164,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "enriched_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -169,7 +175,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "finished_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -180,7 +186,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "dump_id",
         "type_info": "Uuid",
         "origin": {
@@ -200,6 +206,7 @@
     "nullable": [
       false,
       false,
+      null,
       false,
       false,
       true,
@@ -217,5 +224,5 @@
       true
     ]
   },
-  "hash": "6cd6c7bce982c29ff787f43ac897219b8dd4253c37d488896fe74782eb692b80"
+  "hash": "c26833edc2ad97ab4beb82794714b6ae797e4af2c77ddbda7a0a720e9db01da8"
 }

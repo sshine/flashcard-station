@@ -42,7 +42,9 @@ pub async fn due_cards(
     let cards = sqlx::query_as!(
         WordWithCard,
         r#"SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
-                  c.id AS card_id, c.stability, c.difficulty
+                  c.id AS card_id, c.stability, c.difficulty,
+                  0.0::float8 AS "hint_confidence!",
+                  (SELECT COUNT(*) FROM reviews r WHERE r.card_id = c.id) AS "real_reviews!"
            FROM cards c
            JOIN words w ON w.id = c.word_id
            JOIN projects p ON p.id = c.project_id
@@ -58,11 +60,44 @@ pub async fn due_cards(
     Ok(cards)
 }
 
+/// How many real reviews it takes for a dialogue hint's pull to reach zero.
+///
+/// Three is enough for the first ratings to say more than a guess from a
+/// conversation, and few enough that a hint cannot outlive its welcome.
+pub const HINT_DECAY_REVIEWS: f64 = 3.0;
+
+/// A dialogue hint's weight in the new-word ordering.
+///
+/// The prior is the model's confidence, decayed linearly by the word's real
+/// reviews: `confidence · max(0, 1 − reviews / N)`, with
+/// [`HINT_DECAY_REVIEWS`] as N. At zero reviews the hint counts at full
+/// confidence; after N reviews it is zero and real data owns the ordering.
+/// A non-finite or out-of-range confidence contributes nothing.
+///
+/// Pure on purpose: the ordering can then be tested without a database, and
+/// the same rule is the only thing the queue consults.
+pub fn hint_weight(confidence: f64, real_reviews: i64) -> f64 {
+    if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+        return 0.0;
+    }
+    let reviews = real_reviews.max(0) as f64;
+    confidence * (1.0 - reviews / HINT_DECAY_REVIEWS).max(0.0)
+}
+
 /// Words this project has harvested that have no card yet: the new pile.
 ///
 /// A word only becomes a card when a training session first shows it, which
 /// is what "queueing" means here — indexing a movie does not immediately
 /// flood the deck with its whole vocabulary.
+///
+/// Dialogue hints reorder the pile: a word the learner's own conversation
+/// showed difficulty around comes first, weighted by the model's confidence
+/// and decayed by how many real reviews the word already has
+/// ([`hint_weight`]). Every word here has no card yet, so its real reviews are
+/// zero and the hint is at full strength; once the word is trained it leaves
+/// this pile, and after [`HINT_DECAY_REVIEWS`] reviews the weight is zero
+/// either way. The limit is applied after the hint ordering, because a hint
+/// may promote a word past the old SQL `LIMIT`.
 pub async fn new_words(
     pool: &PgPool,
     owner_id: Uuid,
@@ -70,10 +105,16 @@ pub async fn new_words(
     limit: i64,
 ) -> Result<Vec<WordWithCard>, StoreError> {
     crate::ensure_project(pool, owner_id, project_id).await?;
-    let words = sqlx::query_as!(
+    let mut words = sqlx::query_as!(
         WordWithCard,
         r#"SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
-                  NULL::uuid AS card_id, NULL::float8 AS stability, NULL::float8 AS difficulty
+                  NULL::uuid AS card_id, NULL::float8 AS stability, NULL::float8 AS difficulty,
+                  COALESCE((SELECT MAX(h.confidence) FROM word_hints h
+                            WHERE h.project_id = p.id AND h.word_id = w.id),
+                           0.0)::float8 AS "hint_confidence!",
+                  (SELECT COUNT(*) FROM reviews r
+                   JOIN cards c ON c.id = r.card_id
+                   WHERE c.project_id = p.id AND c.word_id = w.id) AS "real_reviews!"
            FROM words w
            JOIN projects p ON p.id = $1 AND p.owner_id = $2
            WHERE w.owner_id = p.owner_id
@@ -81,14 +122,27 @@ pub async fn new_words(
                          WHERE o.project_id = p.id AND o.word_id = w.id)
              AND NOT EXISTS (SELECT 1 FROM cards c
                               WHERE c.project_id = p.id AND c.word_id = w.id)
-           ORDER BY w.created_at ASC LIMIT $3"#,
+           ORDER BY w.created_at ASC"#,
         project_id,
-        owner_id,
-        limit
+        owner_id
     )
     .fetch_all(pool)
     .await?;
+    // Stable: equal weights keep the harvested order the query produced.
+    order_new_words(&mut words);
+    words.truncate(limit.max(0) as usize);
     Ok(words)
+}
+
+/// Orders new words by their hint prior, strongest first. Stable, so words
+/// without a hint keep the harvested order among themselves. The rule is
+/// [`hint_weight`] and nothing else, which keeps the queue independent of the
+/// database once the candidates are read.
+fn order_new_words(words: &mut [WordWithCard]) {
+    words.sort_by(|left, right| {
+        hint_weight(right.hint_confidence, right.real_reviews)
+            .total_cmp(&hint_weight(left.hint_confidence, left.real_reviews))
+    });
 }
 
 /// Applies one self-assessment to a word's card in a project.
@@ -263,4 +317,76 @@ pub async fn stats(
     .fetch_one(pool)
     .await?;
     Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::float_cmp)]
+
+    use super::{HINT_DECAY_REVIEWS, hint_weight, order_new_words};
+    use crate::model::WordWithCard;
+
+    fn word(hanzi: &str, hint_confidence: f64, real_reviews: i64) -> WordWithCard {
+        WordWithCard {
+            word_id: uuid::Uuid::new_v4(),
+            hanzi: hanzi.to_owned(),
+            pinyin: None,
+            gloss: None,
+            char_class: None,
+            hsk_level: None,
+            card_id: None,
+            stability: None,
+            difficulty: None,
+            hint_confidence,
+            real_reviews,
+        }
+    }
+
+    /// The shape of the rule: full confidence at cold start, linear decay,
+    /// and exactly zero once the declared number of reviews has arrived.
+    #[test]
+    fn a_hint_decays_to_zero_after_n_real_reviews() {
+        let confidence = 0.8;
+        assert_eq!(hint_weight(confidence, 0), confidence);
+        assert!(hint_weight(confidence, 1) < confidence);
+        assert!(hint_weight(confidence, 1) > hint_weight(confidence, 2));
+        assert!((hint_weight(confidence, 2) - confidence / 3.0).abs() < 1e-12);
+        assert_eq!(hint_weight(confidence, HINT_DECAY_REVIEWS as i64), 0.0);
+        assert_eq!(hint_weight(confidence, 99), 0.0);
+        assert_eq!(hint_weight(1.0, 0), 1.0);
+        assert_eq!(hint_weight(0.0, 0), 0.0);
+    }
+
+    #[test]
+    fn an_invalid_confidence_weighs_nothing() {
+        assert_eq!(hint_weight(f64::NAN, 0), 0.0);
+        assert_eq!(hint_weight(f64::INFINITY, 0), 0.0);
+        assert_eq!(hint_weight(-0.5, 0), 0.0);
+        assert_eq!(hint_weight(1.5, 0), 0.0);
+        assert_eq!(hint_weight(0.5, -4), 0.5);
+    }
+
+    /// Cold start: a hinted word jumps words harvested earlier, strongest
+    /// confidence first; the unhinted remainder keeps its original order.
+    #[test]
+    fn a_hint_promotes_a_new_word_and_ties_keep_the_harvested_order() {
+        let mut words = vec![
+            word("early", 0.0, 0),
+            word("hinted低", 0.4, 0),
+            word("middle", 0.0, 0),
+            word("hinted高", 0.9, 0),
+        ];
+        order_new_words(&mut words);
+        let order: Vec<&str> = words.iter().map(|word| word.hanzi.as_str()).collect();
+        assert_eq!(order, ["hinted高", "hinted低", "early", "middle"]);
+    }
+
+    /// Once the word has enough real reviews its hint weighs nothing, so it
+    /// keeps the position the real data leaves it in.
+    #[test]
+    fn a_decayed_hint_no_longer_reorders_anything() {
+        let mut words = vec![word("early", 0.0, 0), word("was_hinted", 0.9, 3)];
+        order_new_words(&mut words);
+        assert_eq!(words[0].hanzi, "early");
+    }
 }

@@ -75,6 +75,14 @@ pub struct WordWithCard {
     /// scheduler starts its memory from the first rating.
     pub stability: Option<f64>,
     pub difficulty: Option<f64>,
+    /// The strongest dialogue hint for this word, 0 when there is none. A
+    /// prior for new-word ordering only; never a review.
+    #[serde(default)]
+    pub hint_confidence: f64,
+    /// How many real reviews this word has in the project. A hint's weight
+    /// decays to zero as these arrive.
+    #[serde(default)]
+    pub real_reviews: i64,
 }
 
 /// One self-assessment, in the order it happened.

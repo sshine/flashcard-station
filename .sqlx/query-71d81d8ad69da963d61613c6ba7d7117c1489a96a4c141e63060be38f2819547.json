@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO ingest_jobs (project_id, text)\n           SELECT p.id, $3 FROM projects p WHERE p.id = $1 AND p.owner_id = $2\n           RETURNING id, project_id, status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at,\n                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id",
+  "query": "SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS \"dialogue!\",\n                  j.status, j.phase, j.sentences, j.words, j.new_words,\n                  j.enriched, j.note, j.error, j.created_at,\n                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id\n           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id\n           WHERE p.owner_id = $2\n           ORDER BY j.created_at DESC LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,12 @@
       },
       {
         "ordinal": 2,
+        "name": "dialogue!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
         "name": "status",
         "type_info": "Text",
         "origin": {
@@ -37,7 +43,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "phase",
         "type_info": "Text",
         "origin": {
@@ -48,7 +54,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "sentences",
         "type_info": "Int4",
         "origin": {
@@ -59,7 +65,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "words",
         "type_info": "Int4",
         "origin": {
@@ -70,7 +76,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "new_words",
         "type_info": "Int4",
         "origin": {
@@ -81,7 +87,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "enriched",
         "type_info": "Int8",
         "origin": {
@@ -92,7 +98,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -103,7 +109,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -114,7 +120,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -125,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "started_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -136,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "sliced_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -147,7 +153,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "indexed_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +164,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "enriched_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -169,7 +175,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "finished_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -180,7 +186,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "dump_id",
         "type_info": "Uuid",
         "origin": {
@@ -193,14 +199,14 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
-        "Text"
+        "Int8",
+        "Uuid"
       ]
     },
     "nullable": [
       false,
       false,
+      null,
       false,
       false,
       true,
@@ -218,5 +224,5 @@
       true
     ]
   },
-  "hash": "452664e02f8c3bad22f6bfcbb1c2f9db1b9a82752c1df98361b03171c3164b13"
+  "hash": "71d81d8ad69da963d61613c6ba7d7117c1489a96a4c141e63060be38f2819547"
 }

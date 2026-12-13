@@ -34,6 +34,9 @@ pub struct IndexedDump {
 /// dictionary entries for words the archive lacks, and one occurrence row
 /// per word position linking each back to its sentence, dump and project.
 ///
+/// `dialogue` is copied onto the dump as `analysis_mode`, so the load carries
+/// how it was read after its job is gone.
+///
 /// One transaction, so a failed dump leaves nothing behind and a finished one
 /// is immediately trainable.
 pub async fn index_dump(
@@ -42,6 +45,7 @@ pub async fn index_dump(
     project_id: Uuid,
     content: &str,
     sliced: &SlicedDump,
+    dialogue: bool,
 ) -> Result<IndexedDump, StoreError> {
     crate::ensure_project(pool, owner_id, project_id).await?;
     let mut tx: Transaction<'_, Postgres> = pool.begin().await?;
@@ -53,9 +57,12 @@ pub async fn index_dump(
     let mut distinct: std::collections::HashSet<&str> = std::collections::HashSet::new();
 
     let dump_id: Uuid = sqlx::query_scalar!(
-        "INSERT INTO dumps (project_id, content) VALUES ($1, $2) RETURNING id",
+        r#"INSERT INTO dumps (project_id, content, analysis_mode)
+           VALUES ($1, $2, CASE WHEN $3::boolean THEN 'dialogue' ELSE 'text' END)
+           RETURNING id"#,
         project_id,
-        content
+        content,
+        dialogue
     )
     .fetch_one(&mut *tx)
     .await?;

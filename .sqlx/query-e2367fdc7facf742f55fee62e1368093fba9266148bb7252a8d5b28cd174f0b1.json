@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO dumps (project_id, content) VALUES ($1, $2) RETURNING id",
+  "query": "INSERT INTO dumps (project_id, content, analysis_mode)\n           VALUES ($1, $2, CASE WHEN $3::boolean THEN 'dialogue' ELSE 'text' END)\n           RETURNING id",
   "describe": {
     "columns": [
       {
@@ -18,12 +18,13 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Text"
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "48c66b5cfdf5944debe293994ecddd8fbefee754e69adcc02e68b5cd588b4124"
+  "hash": "e2367fdc7facf742f55fee62e1368093fba9266148bb7252a8d5b28cd174f0b1"
 }

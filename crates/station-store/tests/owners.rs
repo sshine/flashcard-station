@@ -68,10 +68,10 @@ async fn two_owners_have_separate_mains_and_dictionaries() {
     // index reports it as new to that owner's dictionary.
     let word = "学习";
     let sliced = one_word_sentence(word);
-    let alice_index = index_dump(&pool, alice.id, alice_projects[0].id, word, &sliced)
+    let alice_index = index_dump(&pool, alice.id, alice_projects[0].id, word, &sliced, false)
         .await
         .expect("index alice's word");
-    let bob_index = index_dump(&pool, bob.id, bob_projects[0].id, word, &sliced)
+    let bob_index = index_dump(&pool, bob.id, bob_projects[0].id, word, &sliced, false)
         .await
         .expect("index bob's word");
     assert_eq!(alice_index.counts.new_words, 1);

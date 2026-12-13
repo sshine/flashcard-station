@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO word_hints\n                   (owner_id, project_id, word_id, dump_id, signal, confidence, evidence)\n               SELECT p.owner_id, p.id, w.id, d.id, $4, $5, $6\n               FROM projects p\n               JOIN dumps d ON d.id = $3 AND d.project_id = p.id\n               JOIN words w ON w.id = $2 AND w.owner_id = p.owner_id\n               WHERE p.id = $1 AND p.owner_id = $7\n                 AND EXISTS (SELECT 1 FROM word_occurrences o\n                             WHERE o.dump_id = d.id AND o.word_id = w.id)\n               ON CONFLICT (project_id, word_id, dump_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Float8",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9b027e9ee6636902d4bd21718995b30baf9eef792b859494faaaa13e608891a5"
+}

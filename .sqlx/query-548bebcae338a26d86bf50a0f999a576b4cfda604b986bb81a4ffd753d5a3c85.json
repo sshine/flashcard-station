@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  NULL::uuid AS card_id, NULL::float8 AS stability, NULL::float8 AS difficulty\n           FROM words w\n           JOIN projects p ON p.id = $1 AND p.owner_id = $2\n           WHERE w.owner_id = p.owner_id\n             AND EXISTS (SELECT 1 FROM word_occurrences o\n                         WHERE o.project_id = p.id AND o.word_id = w.id)\n             AND NOT EXISTS (SELECT 1 FROM cards c\n                              WHERE c.project_id = p.id AND c.word_id = w.id)\n           ORDER BY w.created_at ASC LIMIT $3",
+  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  c.id AS card_id, c.stability, c.difficulty,\n                  0.0::float8 AS \"hint_confidence!\",\n                  (SELECT COUNT(*) FROM reviews r WHERE r.card_id = c.id) AS \"real_reviews!\"\n           FROM cards c\n           JOIN words w ON w.id = c.word_id\n           JOIN projects p ON p.id = c.project_id\n           WHERE c.project_id = $1 AND p.owner_id = $2 AND c.due <= $3\n           ORDER BY c.due ASC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -73,18 +73,45 @@
         "ordinal": 6,
         "name": "card_id",
         "type_info": "Uuid",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "id"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "stability",
         "type_info": "Float8",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "stability"
+          }
+        }
       },
       {
         "ordinal": 8,
         "name": "difficulty",
         "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "difficulty"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "hint_confidence!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "real_reviews!",
+        "type_info": "Int8",
         "origin": "Expression"
       }
     ],
@@ -92,6 +119,7 @@
       "Left": [
         "Uuid",
         "Uuid",
+        "Timestamptz",
         "Int8"
       ]
     },
@@ -102,10 +130,12 @@
       true,
       true,
       true,
-      null,
+      false,
+      false,
+      false,
       null,
       null
     ]
   },
-  "hash": "44931859843f5d1650e208a5a22ab7e533ece946cf41f6f515a12ad47441e5cc"
+  "hash": "548bebcae338a26d86bf50a0f999a576b4cfda604b986bb81a4ffd753d5a3c85"
 }

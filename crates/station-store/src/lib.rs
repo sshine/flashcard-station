@@ -17,6 +17,7 @@
 mod cache;
 mod dictionary;
 mod error;
+mod hints;
 mod ingest;
 mod jobs;
 mod model;
@@ -30,6 +31,9 @@ mod users;
 pub use cache::{CachedWord, cache_word, cached_word};
 pub use dictionary::{DictionaryWord, Load, load, words_of_dump, words_of_project};
 pub use error::StoreError;
+pub use hints::{
+    HintTarget, WordHint, WordHintDraft, dump_hint_targets, insert_hints, project_hints,
+};
 pub use ingest::{
     IndexedDump, SlicedDump, SlicedSentence, index_dump, update_word_dictionary,
     words_without_dictionary,
@@ -45,7 +49,10 @@ pub use projects::{
 };
 pub use script::lookup_key;
 pub use statistics::{Day, ProjectStats, Statistics, Streak, Totals, statistics};
-pub use training::{ReviewOutcome, TrainingStats, due_cards, new_words, review_word, stats};
+pub use training::{
+    HINT_DECAY_REVIEWS, ReviewOutcome, TrainingStats, due_cards, hint_weight, new_words,
+    review_word, stats,
+};
 pub use tutor::{
     HskBucket, hsk_histogram, project_sentences, project_words, sentence_count, word_count,
 };

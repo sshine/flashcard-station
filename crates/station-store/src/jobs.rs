@@ -12,6 +12,9 @@ use crate::StoreError;
 pub struct Job {
     pub id: Uuid,
     pub project_id: Uuid,
+    /// True when the paste was marked as a conversation the learner took part
+    /// in, which is what opts it into dialogue analysis.
+    pub dialogue: bool,
     pub status: String,
     pub phase: String,
     pub sentences: Option<i32>,
@@ -31,22 +34,29 @@ pub struct Job {
 
 /// Queues a paste and hands back the job to watch. The project must belong to
 /// the caller; another owner's id is answered as a missing project.
+///
+/// `dialogue` is the paste screen's opt-in: true stores `analysis_mode =
+/// 'dialogue'`, and the worker then asks the gateway for difficulty hints.
 pub async fn enqueue(
     pool: &PgPool,
     owner_id: Uuid,
     project_id: Uuid,
     text: &str,
+    dialogue: bool,
 ) -> Result<Job, StoreError> {
     let job = sqlx::query_as!(
         Job,
-        r#"INSERT INTO ingest_jobs (project_id, text)
-           SELECT p.id, $3 FROM projects p WHERE p.id = $1 AND p.owner_id = $2
-           RETURNING id, project_id, status, phase, sentences, words, new_words,
+        r#"INSERT INTO ingest_jobs (project_id, text, analysis_mode)
+           SELECT p.id, $3, CASE WHEN $4::boolean THEN 'dialogue' ELSE 'text' END
+           FROM projects p WHERE p.id = $1 AND p.owner_id = $2
+           RETURNING id, project_id, (analysis_mode = 'dialogue') AS "dialogue!",
+                     status, phase, sentences, words, new_words,
                      enriched, note, error, created_at,
                      started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id"#,
         project_id,
         owner_id,
-        text
+        text,
+        dialogue
     )
     .fetch_optional(pool)
     .await?
@@ -64,7 +74,8 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                        WHERE status = 'queued'
                        ORDER BY created_at
                        LIMIT 1 FOR UPDATE SKIP LOCKED)
-           RETURNING id, project_id, status, phase, sentences, words, new_words,
+           RETURNING id, project_id, (analysis_mode = 'dialogue') AS "dialogue!",
+                     status, phase, sentences, words, new_words,
                      enriched, note, error, created_at,
                      started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,
                      text"#
@@ -76,6 +87,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
             Job {
                 id: row.id,
                 project_id: row.project_id,
+                dialogue: row.dialogue,
                 status: row.status,
                 phase: row.phase,
                 sentences: row.sentences,
@@ -102,7 +114,8 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
 pub async fn job(pool: &PgPool, owner_id: Uuid, id: Uuid) -> Result<Option<Job>, StoreError> {
     let job = sqlx::query_as!(
         Job,
-        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+        r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
+                  j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
                   j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
@@ -134,7 +147,8 @@ pub async fn active_job(
     crate::ensure_project(pool, owner_id, project_id).await?;
     let job = sqlx::query_as!(
         Job,
-        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+        r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
+                  j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
                   j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
@@ -159,7 +173,8 @@ pub async fn jobs_for_project(
     crate::ensure_project(pool, owner_id, project_id).await?;
     let jobs = sqlx::query_as!(
         Job,
-        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+        r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
+                  j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
                   j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
@@ -316,7 +331,8 @@ pub async fn recent_jobs(
 ) -> Result<Vec<(Job, String)>, StoreError> {
     let jobs = sqlx::query_as!(
         Job,
-        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+        r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
+                  j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
                   j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
