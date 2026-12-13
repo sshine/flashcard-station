@@ -106,6 +106,23 @@ resolved from.
 | `station-server` | axum: the PWA, the API, the agent pages, the login |
 | `station-app` | the Leptos CSR frontend, built for wasm32 only |
 
+## Algorithms
+
+Review scheduling is FSRS-6. The *order* new words appear in is switchable:
+
+- `fsrs6` (default) keeps the order the archive harvested them in.
+- `components` uses `station-srs-components` to prefer a word that unlocks
+  compounds containing it (好 before 铁 when 你好 and 好吃 are present) and,
+  when decomposition data exists, the components it is built from.
+
+`STATION_SRS_ALGORITHM=components` (or the chart's `training.srsAlgorithm`)
+selects it. To compare variants honestly, `/api/holdout` freezes a stratified
+50–100-word pool per user that no algorithm schedules, probes it at fixed
+intervals, and reports trained-versus-holdout recall with confidence intervals
+and a minimum-sample guard. The protocol and a reproducible synthetic harness
+are in `docs/srs-comparison.md` and `research/`; `just research` runs the
+table. The holdout is an association, not proof.
+
 ## Nix
 
 ```console
@@ -125,7 +142,7 @@ Or by hand:
 
 ```console
 $ nix build .#image -o image
-$ skopeo copy docker-archive:image docker://git.shine.town/sshine/flashcard-station:0.1.0
+$ skopeo copy docker-archive:image docker://git.shine.town/sshine/flashcard-station:0.2.0
 ```
 
 The workspace has one crate (`station-app`) that compiles for
@@ -138,7 +155,7 @@ and the frontend's build wires its wasm up with a pinned `wasm-bindgen`.
 $ nix develop        # direnv: use flake
 $ just db-up          # a throwaway Postgres on :5433
 $ just ci            # everything the hooks check
-$ just test-db       # the owner, adoption and cache tests, on a database
+$ just test-db       # every store test that needs a database
 $ just run           # serve against the local database
 ```
 
@@ -166,4 +183,8 @@ Keel on `:latest`.
 The tool-calling loop in the pipeline (each phase is a plain structured
 prompt today), the FSRS optimizer that personalises the weights from the
 `reviews` log, translation of non-Chinese pastes, and offline review sync
-for the PWA.
+for the PWA. The radical/component half of the helper cards waits for a
+character-decomposition source; the archive has none, so the server currently
+uses shared-character and HSK-band helpers. The personal-text training
+session (helpers beside the target, dismiss/keep) is not built yet; helpers
+live on the project dictionary page.

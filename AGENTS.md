@@ -42,6 +42,9 @@ machine to the registry the chart names.
 - Every signed-in request resolves its provider subject to a `users` row and
   is scoped to that owner. Never accept an owner id from the client, and never
   answer another owner's id with anything but `NotFound`.
+- The non-OIDC doors are capabilities, not sessions: `/auth/device` codes and
+  `/a/{phrase}` URLs are hashed at rest, expire, are rate-limited and are
+  read-only where they are not the login itself. Never log a code or phrase.
 - `pre-commit` runs treefmt (nixfmt, rustfmt from the pinned toolchain, taplo,
   mdformat, yamlfmt, and prettier for CSS/JS/JSON) and betterleaks;
   `commit-msg` enforces conventional commits; `pre-push` runs deadnix, clippy

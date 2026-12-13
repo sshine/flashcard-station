@@ -29,10 +29,11 @@ Every row belongs to one account. `users` is keyed by the provider's `sub`;
 `projects.owner_id` and `words.owner_id` carry the owner downwards, with
 `UNIQUE (owner_id, name)` and `UNIQUE (owner_id, hanzi)`. The session body is
 `expiry:random-id:subject`, still HMAC-SHA256 over the whole body, and the
-guard resolves the subject into a `CurrentUser` (creating the account, its
-"Main" and adopting pre-migration data on first sight). Handlers pass its id
-to `station-store`, which filters every owned query; another owner's id is a
-`404`, never a `403`.
+guard resolves the subject into a `CurrentUser` (creating the account and its
+"Main" when the database has not seen the subject). Only a real OIDC sign-in
+adopts the pre-migration archive; a session-first fixture gets an empty
+workspace. Handlers pass the user's id to `station-store`, which filters every
+owned query; another owner's id is a `404`, never a `403`.
 
 `dictionary_cache` is the one deliberate exception: a global table of
 synthetic lookups keyed by hanzi, with no user, project, sentence or
@@ -60,6 +61,29 @@ and the component half waits for that data; the shared-character and HSK-band
 paths work today. The project dictionary page expands each word to show them,
 keyboard-accessible and labelled "Helper, not a card".
 
+## Login paths
+
+OIDC is the primary door. `GET /auth/device` mints a pending login with a
+hashed code and secret (Postgres, 5-minute TTL, one-time consume); a signed-in
+browser approves it and the waiting browser polls `/auth/device/status` for its
+session. `GET /agents` shows the owner five recited words and
+`/a/<phrase>`; the phrase is read-only, expires (24 hours by default),
+sets no cookie and cannot reach `/api`. Both paths live in
+`crates/station-server/src/device.rs`, `phrase.rs` and
+`crates/station-store/src/logins.rs`.
+
+## Algorithms and measurement
+
+Review scheduling is always FSRS-6 (`station-srs`). `STATION_SRS_ALGORITHM`
+(and the chart's `training.srsAlgorithm`) chooses only the new-word order:
+`fsrs6` keeps the harvested order, `components` uses
+`station-srs-components` to prefer words that unlock compounds. The
+`/api/holdout` endpoint keeps a frozen, stratified 50–100-word pool per user; probes at
+1/3/7/14/30/60 days are tagged `is_probe` and excluded from cards, FSRS and
+ordinary statistics. `docs/srs-comparison.md` is the protocol for comparing
+orderings; `research/harness/ordering.rs` reproduces the table with
+`just research`.
+
 ## Releasing
 
 CI does not build. `just push` builds and pushes the image and the chart
@@ -71,4 +95,4 @@ job is to poke Keel so it rolls `:latest` without waiting for its poll.
 
 Conventional commit subjects (`feat:`, `fix:`, `chore:`, …) — the commit-msg
 hook enforces it. The chart's version and the workspace's version move
-together; `just bump 0.1.1` is the recipe.
+together; `just bump 0.2.0` is the recipe.
