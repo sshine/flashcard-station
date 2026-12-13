@@ -243,6 +243,7 @@ pub fn Paste(set_screen: WriteSignal<Screen>) -> impl IntoView {
                                     view! {
                                         <button
                                             class="project-choice"
+                                            id=format!("project-{}", project.id)
                                             aria-pressed=move || {
                                                 (selected.get() == chosen).to_string()
                                             }

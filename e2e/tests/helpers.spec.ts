@@ -31,8 +31,8 @@ async function newProject(context: BrowserContext, name: string) {
 /** A paste through the mock gateway, waited to its terminal state. */
 async function paste(page: Page, projectId: string, text: string) {
   await page.goto("/app#paste");
-  await expect(page.locator(".paste select option").first()).toBeAttached();
-  await page.selectOption(".paste select", projectId);
+  await expect(page.locator(".project-choice").first()).toBeAttached();
+  await page.locator(`#project-${projectId}`).click();
   await page.fill(".paste textarea", text);
   await page.getByRole("button", { name: "Feed it" }).click();
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible({
