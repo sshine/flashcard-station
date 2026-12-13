@@ -252,8 +252,11 @@ mod tests {
             login.status().is_redirection(),
             "/auth/login redirects to the provider"
         );
-        let login_cookie = set_cookie(&login, session::LOGIN_COOKIE).expect("login cookie set");
-        let (csrf, _) = login_cookie.split_once('.').expect("state and verifier");
+        let (login_name, login_value) =
+            set_login_cookie(&login).expect("the state-named login cookie");
+        let csrf = login_name
+            .strip_prefix(session::LOGIN_COOKIE_PREFIX)
+            .expect("the cookie is named for its state");
         assert_eq!(
             login
                 .headers()
@@ -273,7 +276,7 @@ mod tests {
             .clone()
             .oneshot(get_request(
                 &format!("/auth/callback?code=mock-code&state={csrf}"),
-                Some(&format!("{}={}", session::LOGIN_COOKIE, login_cookie)),
+                Some(&format!("{login_name}={login_value}")),
             ))
             .await
             .expect("serve /auth/callback");
@@ -1729,6 +1732,20 @@ mod tests {
 
     /// The value a browser would hold after a Set-Cookie: everything after
     /// the `=` up to the first attribute separator, untouched.
+    /// The state-named login cookie: its name carries the state, so the test
+    /// reads both back rather than assuming a fixed name.
+    fn set_login_cookie(response: &Response) -> Option<(String, String)> {
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .find(|raw| raw.starts_with(session::LOGIN_COOKIE_PREFIX))
+            .and_then(|raw| raw.split_once(';'))
+            .and_then(|(pair, _)| pair.split_once('='))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+    }
+
     fn set_cookie(response: &Response, name: &str) -> Option<String> {
         raw_set_cookie(response, name).map(|raw| {
             raw.split_once('=')

@@ -116,21 +116,17 @@ pub async fn login(
         ("code_challenge_method", "S256"),
     ]);
 
-    let jar = CookieJar::new().add(login_cookie(csrf, verifier, state.config.insecure_cookies));
-    let jar = match query.next.as_deref().and_then(local_path) {
-        Some(next) => {
-            let mut cookie = session::cookie(
-                session::LOGIN_NEXT_COOKIE,
-                next,
-                600,
-                state.config.insecure_cookies,
-            );
-            cookie.set_same_site(SameSite::Lax);
-            jar.add(cookie)
-        }
-        None => jar,
-    };
-    Ok((jar, Redirect::to(authorize.as_str())))
+    let mut cookie = login_cookie(
+        &csrf,
+        verifier,
+        query.next.as_deref().and_then(local_path),
+        state.config.insecure_cookies,
+    );
+    cookie.set_same_site(SameSite::Lax);
+    Ok((
+        CookieJar::new().add(cookie),
+        Redirect::to(authorize.as_str()),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,20 +141,26 @@ pub async fn callback(
     jar: CookieJar,
     Query(callback): Query<Callback>,
 ) -> Result<Response, ApiError> {
-    // The state round-trips through the browser's cookie jar; a callback
-    // whose state does not match it is not this login.
+    // The state names its own cookie, so two tabs that both started a login
+    // keep their own verifier. An unknown or expired state has no cookie and
+    // is simply an expired login; there is no shared cookie to mismatch.
+    if !valid_state(&callback.state) {
+        return Err(ApiError::bad_request(
+            "the login has expired; start again from the front page",
+        ));
+    }
+    let name = session::login_cookie_name(&callback.state);
     let login = jar
-        .get(session::LOGIN_COOKIE)
+        .get(&name)
         .map(|cookie| cookie.value().to_owned())
         .ok_or_else(|| {
             ApiError::bad_request("the login has expired; start again from the front page")
         })?;
-    let (csrf, verifier) = login.split_once('.').ok_or_else(|| {
-        ApiError::bad_request("the login has expired; start again from the front page")
-    })?;
-    if callback.state != csrf {
-        return Err(ApiError::bad_request("the login's state did not match"));
-    }
+    let (verifier, next) = match login.split_once('.') {
+        Some((verifier, next)) => (verifier.to_owned(), local_path(next)),
+        None => (login, None),
+    };
+    let jar = jar.remove(session::cleared(&name, state.config.insecure_cookies));
 
     let oidc = &state.config.oidc;
     let redirect_uri = login_redirect_uri(&state.config.base_url);
@@ -232,23 +234,12 @@ pub async fn callback(
 
     // Where this login began, when it began somewhere other than the app:
     // the device approval page, for instance. Only a local path is honored.
-    let next = jar
-        .get(session::LOGIN_NEXT_COOKIE)
-        .and_then(|cookie| local_path(cookie.value()));
-    let jar = jar
-        .remove(plain_cookie(session::LOGIN_COOKIE, String::new(), 0, true))
-        .remove(plain_cookie(
-            session::LOGIN_NEXT_COOKIE,
-            String::new(),
-            0,
-            true,
-        ))
-        .add(session::minted_cookie(
-            &state.config.session_key,
-            state.config.session_max_age_days,
-            &user.subject,
-            state.config.insecure_cookies,
-        ));
+    let jar = jar.add(session::minted_cookie(
+        &state.config.session_key,
+        state.config.session_max_age_days,
+        &user.subject,
+        state.config.insecure_cookies,
+    ));
     let target = next.unwrap_or_else(|| crate::state::absolute(&state.config.base_url, "/app"));
     Ok((jar, Redirect::to(&target)).into_response())
 }
@@ -273,15 +264,26 @@ fn login_redirect_uri(base_url: &Url) -> String {
     uri.to_string()
 }
 
-fn login_cookie(csrf: String, verifier: String, insecure: bool) -> Cookie<'static> {
-    let mut cookie = plain_cookie(
-        session::LOGIN_COOKIE,
-        format!("{csrf}.{verifier}"),
-        600,
-        insecure,
-    );
-    cookie.set_same_site(SameSite::Lax);
-    cookie
+fn login_cookie(
+    csrf: &str,
+    verifier: String,
+    next: Option<String>,
+    insecure: bool,
+) -> Cookie<'static> {
+    let value = match next {
+        Some(next) => format!("{verifier}.{next}"),
+        None => verifier,
+    };
+    plain_cookie(&session::login_cookie_name(csrf), value, 600, insecure)
+}
+
+/// The state is base64url and fixed-ish length. Rejecting anything else
+/// keeps a query parameter from becoming an arbitrary cookie name.
+fn valid_state(state: &str) -> bool {
+    (16..=64).contains(&state.len())
+        && state
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 fn plain_cookie(name: &str, value: String, max_age: i64, insecure: bool) -> Cookie<'static> {
@@ -310,10 +312,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_login_cookie_carries_the_state_and_the_verifier_as_one_value() {
-        let cookie = login_cookie("some-state".to_owned(), "some-verifier".to_owned(), true);
-        assert_eq!(cookie.value(), "some-state.some-verifier");
-        assert_eq!(cookie.name(), session::LOGIN_COOKIE);
+    fn a_login_cookie_is_named_for_its_state_and_carries_the_verifier() {
+        let cookie = login_cookie("some-state", "some-verifier".to_owned(), None, true);
+        assert_eq!(cookie.value(), "some-verifier");
+        assert_eq!(cookie.name(), session::login_cookie_name("some-state"));
+        assert_ne!(
+            session::login_cookie_name("state-a"),
+            session::login_cookie_name("state-b"),
+            "two concurrent logins keep separate cookies"
+        );
+    }
+
+    #[test]
+    fn two_concurrent_logins_keep_their_own_verifiers() {
+        let jar = CookieJar::new()
+            .add(login_cookie("state-a", "verifier-a".to_owned(), None, true))
+            .add(login_cookie("state-b", "verifier-b".to_owned(), None, true));
+        assert_eq!(
+            jar.get(&session::login_cookie_name("state-a"))
+                .expect("state a")
+                .value(),
+            "verifier-a"
+        );
+        assert_eq!(
+            jar.get(&session::login_cookie_name("state-b"))
+                .expect("state b")
+                .value(),
+            "verifier-b"
+        );
+    }
+
+    #[test]
+    fn a_login_cookie_can_carry_a_local_return_path() {
+        let cookie = login_cookie(
+            "some-state",
+            "some-verifier".to_owned(),
+            Some("/device".to_owned()),
+            true,
+        );
+        assert_eq!(cookie.value(), "some-verifier./device");
+    }
+
+    #[test]
+    fn a_state_is_base64url_and_nothing_else() {
+        assert!(valid_state("hUa4y9SX5EKelWf-Fp6Q1Q"));
+        assert!(!valid_state(""));
+        assert!(!valid_state("../../etc/passwd"));
+        assert!(!valid_state("state; Domain=evil"));
     }
 
     #[test]

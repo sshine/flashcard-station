@@ -21,12 +21,19 @@ type HmacSha256 = Hmac<Sha256>;
 /// The cookie's name.
 pub const SESSION_COOKIE: &str = "station_session";
 
-/// The cookie carrying an OIDC round-trip's state and PKCE verifier.
-pub const LOGIN_COOKIE: &str = "station_login";
+/// The prefix of the cookie carrying one OIDC round-trip's PKCE verifier.
+///
+/// The state is in the name, not a shared `station_login` cookie: two tabs
+/// that both start a login must not overwrite each other's verifier, which
+/// used to turn the older tab's callback into "the login's state did not
+/// match". The state is unguessable and the cookie is short-lived, so the
+/// name is safe to carry.
+pub const LOGIN_COOKIE_PREFIX: &str = "station_login_";
 
-/// Where a login should land, when it was started from a page other than the
-/// app — the device approval page, for one. A local path only.
-pub const LOGIN_NEXT_COOKIE: &str = "station_login_next";
+/// The cookie name for one login state.
+pub fn login_cookie_name(state: &str) -> String {
+    format!("{LOGIN_COOKIE_PREFIX}{state}")
+}
 
 /// Mints a session cookie value: `expiry:random-id:subject.signature`.
 pub fn mint(key: &[u8; 32], max_age_days: i64, subject: &str) -> String {
