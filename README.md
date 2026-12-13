@@ -51,6 +51,7 @@ agent pages stay public.
 | Crate | What it is |
 |---|---|
 | `station-srs` | FSRS-6, pure, no I/O — the scheduler as its own subproject |
+| `station-srs-components` | experimental ordering of new material by compounding and component value |
 | `station-store` | the Postgres schema and every query, compile-time checked |
 | `station-pipeline` | the phases, on the OpenCode Go gateway through rig |
 | `station-server` | axum: the PWA, the API, the agent pages, the login |

@@ -15,6 +15,7 @@ homepage = "https://chinese.shine.town"
 # that needs them, since those are what differ between members.
 [workspace.dependencies]
 station-srs = { version = "0.1.14", path = "crates/station-srs" }
+station-srs-components = { version = "0.1.14", path = "crates/station-srs-components" }
 station-store = { version = "0.1.14", path = "crates/station-store" }
 station-pipeline = { version = "0.1.14", path = "crates/station-pipeline" }
 
