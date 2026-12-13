@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO cards (project_id, word_id, stability, difficulty, due)\n         VALUES ($1, $2, 1, 5, $3) RETURNING id",
+  "query": "INSERT INTO cards (user_id, project_id, word_id, stability, difficulty, due)\n         VALUES ($1, $2, $3, 1, 5, $4) RETURNING id",
   "describe": {
     "columns": [
       {
@@ -19,6 +19,7 @@
       "Left": [
         "Uuid",
         "Uuid",
+        "Uuid",
         "Timestamptz"
       ]
     },
@@ -26,5 +27,5 @@
       false
     ]
   },
-  "hash": "b323eae73926160617d23447fac791e6e0aa1adea90b8e2f614952cafb98b63a"
+  "hash": "dd4a73c17aa7c9be4905d44bc5bf067e7c606bf13ca6b97273e8469cd7ee935c"
 }

@@ -84,6 +84,16 @@ async fn seeded_account(
         .execute(pool)
         .await
         .expect("an occurrence");
+        sqlx::query!(
+            "INSERT INTO project_words (project_id, word_id, first_dump_id)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            project.id,
+            word_id,
+            dump
+        )
+        .execute(pool)
+        .await
+        .expect("a project membership");
         words.push(word_id);
     }
     (user, project.id, words)
@@ -155,8 +165,9 @@ async fn the_pool_is_stratified_frozen_and_never_queued() {
     let due = Utc::now() - Duration::days(1);
     for word_id in [held_out, ordinary] {
         sqlx::query!(
-            "INSERT INTO cards (project_id, word_id, stability, difficulty, due)
-             VALUES ($1, $2, 1, 5, $3)",
+            "INSERT INTO cards (user_id, project_id, word_id, stability, difficulty, due)
+             VALUES ($1, $2, $3, 1, 5, $4)",
+            user.id,
             project,
             word_id,
             due
@@ -526,8 +537,9 @@ async fn insert_trained_pair(
     .await
     .expect("the owner's project");
     let card = sqlx::query_scalar!(
-        "INSERT INTO cards (project_id, word_id, stability, difficulty, due)
-         VALUES ($1, $2, 1, 5, $3) RETURNING id",
+        "INSERT INTO cards (user_id, project_id, word_id, stability, difficulty, due)
+         VALUES ($1, $2, $3, 1, 5, $4) RETURNING id",
+        owner_id,
         project,
         word_id,
         now

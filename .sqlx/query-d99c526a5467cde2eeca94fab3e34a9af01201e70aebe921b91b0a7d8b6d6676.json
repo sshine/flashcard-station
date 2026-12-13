@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO cards (user_id, project_id, word_id, stability, difficulty, due)\n             VALUES ($1, $2, $3, 1, 5, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d99c526a5467cde2eeca94fab3e34a9af01201e70aebe921b91b0a7d8b6d6676"
+}
