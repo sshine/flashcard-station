@@ -10,7 +10,11 @@
 //! 2. **Indexing** — the sliced dump lands in the database under a project:
 //!    sentences as lines, words into the dictionary, occurrences linking each
 //!    word back to the sentence, dump and project it came from.
-//! 3. **Enrichment** — every word the dictionary holds without pinyin gets
+//! 3. **Dialogue hints** — only for a paste marked as the learner's own
+//!    conversation: ask which words show a difficulty signal, validate the
+//!    answer against the dialogue's words, and store hints. Never a review,
+//!    and never fatal to the ingest.
+//! 4. **Enrichment** — every word the dictionary holds without pinyin gets
 //!    looked up in batches: pinyin, a short gloss, its character class and
 //!    HSK level. Only the missing ones, which is what keeps a shared
 //!    dictionary from paying twice for the same word.
@@ -42,8 +46,9 @@ use rig_core::providers::opencode;
 
 use slicing::SliceMerge;
 use station_store::{
-    IngestCounts, SlicedDump, TrainingStats, cache_word, cached_word, index_dump, stats,
-    update_word_dictionary, words_without_dictionary,
+    HintTarget, IngestCounts, SlicedDump, TrainingStats, WordHintDraft, cache_word, cached_word,
+    dump_hint_targets, index_dump, insert_hints, stats, update_word_dictionary,
+    words_without_dictionary,
 };
 
 /// The largest paste the pipeline will take in one piece.
@@ -151,6 +156,10 @@ pub struct IngestReport {
     pub counts: IngestCounts,
     /// Dictionary entries the enrichment phase looked up.
     pub enriched: u64,
+    /// Difficulty hints the opt-in dialogue analysis stored. Zero for an
+    /// ordinary paste, for a dialogue with no suspicion, and for an analysis
+    /// that failed — the ingest itself still succeeds.
+    pub hints: u64,
     /// The project's training numbers after the ingest.
     pub stats: TrainingStats,
     /// A sentence for a paste that was not Chinese, or the summary line.
@@ -207,6 +216,10 @@ impl From<rig_core::error::ProviderError> for PipelineError {
 /// Runs the whole pipeline for one paste, announcing phases on `progress`
 /// as they finish.
 ///
+/// `dialogue` is the paste screen's opt-in: only then does the pipeline ask
+/// for difficulty hints, and only after the archive phase has given the
+/// dialogue's words rows to attach them to.
+///
 /// `progress` is the server's channel; a dropped listener (a closed browser
 /// tab) does not stop the ingest — the archive still fills.
 pub async fn ingest(
@@ -215,10 +228,41 @@ pub async fn ingest(
     owner_id: Uuid,
     project_id: Uuid,
     text: &str,
+    dialogue: bool,
     progress: mpsc::Sender<PhaseEvent>,
 ) -> Result<IngestReport, PipelineError> {
+    let llm = llm.clone();
+    let ask = move |system: &'static str, user: &str| boxed_ask(&llm, system, user);
+    ingest_with(pool, owner_id, project_id, text, dialogue, progress, ask).await
+}
+
+/// One gateway question as the pipeline's boxed future, so the phase loops
+/// can take it through a plain `Fn` bound.
+fn boxed_ask(llm: &Llm, system: &'static str, user: &str) -> AskFuture {
+    let llm = llm.clone();
+    let user = user.to_owned();
+    Box::pin(async move { llm.ask(system, &user).await })
+}
+
+/// The pipeline with the gateway abstracted.
+///
+/// Every phase that asks a question goes through `ask`, which is what lets a
+/// test script the answers — including a failure, which the dialogue phase
+/// must survive — without a network.
+async fn ingest_with<F>(
+    pool: &station_store::Pool,
+    owner_id: Uuid,
+    project_id: Uuid,
+    text: &str,
+    dialogue: bool,
+    progress: mpsc::Sender<PhaseEvent>,
+    ask: F,
+) -> Result<IngestReport, PipelineError>
+where
+    F: Fn(&'static str, &str) -> AskFuture,
+{
     let _ = progress.send(PhaseEvent::Slicing).await;
-    let sliced = match slice_and_dice(llm, text).await? {
+    let sliced = match slice_with(text, |chunk| ask(prompts::SLICE_AND_DICE, chunk)).await? {
         SliceOutcome::Chinese(sliced) => sliced,
         SliceOutcome::NotChinese => {
             let stats = stats(pool, owner_id, project_id, Utc::now()).await?;
@@ -227,6 +271,7 @@ pub async fn ingest(
                 dump_id: None,
                 counts: IngestCounts::default(),
                 enriched: 0,
+                hints: 0,
                 stats,
                 note: "No Chinese found in the paste. \
                        Translation into Chinese is not a thing this service does yet."
@@ -242,7 +287,7 @@ pub async fn ingest(
     };
     let _ = progress.send(PhaseEvent::Sliced).await;
 
-    let indexed = index_dump(pool, owner_id, project_id, text, &sliced).await?;
+    let indexed = index_dump(pool, owner_id, project_id, text, &sliced, dialogue).await?;
     let _ = progress
         .send(PhaseEvent::Indexed {
             dump_id: indexed.dump_id,
@@ -250,7 +295,30 @@ pub async fn ingest(
         })
         .await;
 
-    let enriched = enrich_missing(llm, pool, owner_id, ENRICH_BATCH, ENRICH_CAP_PER_INGEST).await?;
+    // A hint is a convenience, never the reason the paste exists. The
+    // analysis runs after indexing, so the words it names have rows, and a
+    // failure anywhere inside it — gateway, parse, database — is logged and
+    // swallowed: the ingest has already succeeded.
+    let hints = if dialogue {
+        match analyse_dialogue(&ask, pool, owner_id, project_id, indexed.dump_id, &sliced).await {
+            Ok(hints) => hints,
+            Err(err) => {
+                tracing::warn!(%err, "the dialogue analysis failed; the ingest continues without hints");
+                0
+            }
+        }
+    } else {
+        0
+    };
+
+    let enriched = enrich_with(
+        pool,
+        owner_id,
+        ENRICH_BATCH,
+        ENRICH_CAP_PER_INGEST,
+        |lookup| ask(prompts::DICTIONARY, lookup),
+    )
+    .await?;
     let _ = progress
         .send(PhaseEvent::Enriched {
             looked_up: enriched,
@@ -258,19 +326,24 @@ pub async fn ingest(
         .await;
 
     let stats = stats(pool, owner_id, project_id, Utc::now()).await?;
+    let mut note = format!(
+        "Indexed {} sentences, {} words ({} new); looked up {} dictionary entries.",
+        indexed.counts.sentences, indexed.counts.distinct_words, indexed.counts.new_words, enriched
+    );
+    if dialogue {
+        let word = if hints == 1 { "word" } else { "words" };
+        note.push_str(&format!(
+            " The dialogue analysis suspected {hints} difficult {word}."
+        ));
+    }
     let report = IngestReport {
         project_id,
         dump_id: Some(indexed.dump_id),
         counts: indexed.counts,
         enriched,
+        hints,
         stats,
-        note: format!(
-            "Indexed {} sentences, {} words ({} new); looked up {} dictionary entries.",
-            indexed.counts.sentences,
-            indexed.counts.distinct_words,
-            indexed.counts.new_words,
-            enriched
-        ),
+        note,
     };
     let _ = progress
         .send(PhaseEvent::Done {
@@ -295,10 +368,12 @@ pub enum SliceOutcome {
 /// truncating at the same place instead of letting the loop run forever.
 const SLICE_REPAIR_ATTEMPTS: usize = 8;
 
-/// The future one slice question returns, boxed so the chunk loop can take an
-/// asker without a new trait.
-type AskFuture<'a> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, PipelineError>> + Send + 'a>>;
+/// The future one gateway question returns, boxed so the phase loops can take
+/// an asker without a new trait. The future owns its prompt text: the real
+/// asker copies the user message into it, which is what lets the same `Fn`
+/// serve every phase and every test.
+type AskFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, PipelineError>> + Send>>;
 
 /// The universal prompt's first half: classify, and if there is Chinese,
 /// segment it into sentences and cut each into its words.
@@ -311,8 +386,7 @@ type AskFuture<'a> =
 pub async fn slice_and_dice(llm: &Llm, text: &str) -> Result<SliceOutcome, PipelineError> {
     let llm = llm.clone();
     slice_with(text, move |chunk| {
-        let llm = llm.clone();
-        Box::pin(async move { llm.ask(prompts::SLICE_AND_DICE, chunk).await })
+        boxed_ask(&llm, prompts::SLICE_AND_DICE, chunk)
     })
     .await
 }
@@ -321,7 +395,7 @@ pub async fn slice_and_dice(llm: &Llm, text: &str) -> Result<SliceOutcome, Pipel
 /// gateway's answers without a network or a database.
 async fn slice_with<F>(text: &str, ask: F) -> Result<SliceOutcome, PipelineError>
 where
-    F: for<'a> Fn(&'a str) -> AskFuture<'a>,
+    F: Fn(&str) -> AskFuture,
 {
     let mut merge = SliceMerge::default();
     let mut pending: VecDeque<(String, usize)> = slicing::chunks(text)
@@ -458,8 +532,7 @@ pub async fn enrich_missing(
 ) -> Result<u64, PipelineError> {
     let llm = llm.clone();
     enrich_with(pool, owner_id, batch, cap, move |lookup| {
-        let llm = llm.clone();
-        Box::pin(async move { llm.ask(prompts::DICTIONARY, lookup).await })
+        boxed_ask(&llm, prompts::DICTIONARY, lookup)
     })
     .await
 }
@@ -474,7 +547,7 @@ async fn enrich_with<F>(
     ask: F,
 ) -> Result<u64, PipelineError>
 where
-    F: for<'a> Fn(&'a str) -> AskFuture<'a>,
+    F: Fn(&str) -> AskFuture,
 {
     let mut filled: u64 = 0;
     let mut asked: u64 = 0;
@@ -559,6 +632,162 @@ where
         filled += updated;
     }
     Ok(filled)
+}
+
+/// How much of a model's evidence quote survives: a short phrase, never a
+/// transcript. The prompt asks for less; this is the bound that makes an
+/// over-long answer safe to store.
+pub const HINT_EVIDENCE_CHARS: usize = 160;
+
+/// The signals a hint may carry, normalized from what the model answered.
+///
+/// The four families the proposal names: repetition by the learner, an
+/// explicit request to repeat or explain, self-correction or code-switching
+/// around the word, and avoidance. An answer outside them is dropped rather
+/// than stored as an unlabelled suspicion.
+fn normalize_signal(raw: &str) -> Option<&'static str> {
+    let signal = raw.trim().to_ascii_lowercase().replace([' ', '-'], "_");
+    match signal.as_str() {
+        "repeated" | "repeat" | "repetition" | "repeated_by_the_learner" => Some("repeated"),
+        "asked_to_repeat"
+        | "asked_for_repetition"
+        | "asked_to_explain"
+        | "asked_for_explanation"
+        | "requested_explanation"
+        | "explicit_request" => Some("asked_to_explain"),
+        "self_correction" | "self_corrected" | "corrected_self" => Some("self_correction"),
+        "code_switching" | "code_switch" | "switched_to_english" => Some("code_switching"),
+        "avoided" | "avoidance" | "avoided_the_word" | "answered_around" => Some("avoided"),
+        _ => None,
+    }
+}
+
+/// One entry of the analysis' reply, before validation.
+#[derive(Debug, Deserialize)]
+struct HintEntry {
+    hanzi: String,
+    signal: String,
+    evidence: String,
+    confidence: f64,
+}
+
+/// The dialogue's lines as one prompt body, numbered so the model can quote
+/// a sentence without quoting the whole paste.
+fn dialogue_text(sliced: &SlicedDump) -> String {
+    let mut text = String::new();
+    for (index, sentence) in sliced.sentences.iter().enumerate() {
+        if index > 0 {
+            text.push('\n');
+        }
+        text.push_str(&format!("{}. {}", index + 1, sentence.text));
+    }
+    text
+}
+
+/// The target a reply's hanzi names, exact or uniquely folded.
+///
+/// A word the dialogue does not contain is dropped, as are two words that
+/// fold to the same simplified key: guessing which one the model meant would
+/// put a hint on the wrong card.
+fn target_for<'a>(targets: &'a [HintTarget], word: &str) -> Option<&'a HintTarget> {
+    if let Some(exact) = targets.iter().find(|target| target.hanzi == word) {
+        return Some(exact);
+    }
+    let key = station_store::lookup_key(word);
+    let mut folded = targets
+        .iter()
+        .filter(|target| station_store::lookup_key(&target.hanzi) == key);
+    let only = folded.next()?;
+    if folded.next().is_some() {
+        None
+    } else {
+        Some(only)
+    }
+}
+
+/// The reply's entries, kept only where they name a word the dialogue used.
+///
+/// This is the validation the issue asks for: invented words are dropped,
+/// unknown signals are dropped, a non-finite confidence is dropped, an
+/// out-of-range confidence is clamped, and the evidence is bounded. A word
+/// named twice keeps its strongest hint.
+fn validate_hints(entries: Vec<HintEntry>, targets: &[HintTarget]) -> Vec<WordHintDraft> {
+    let mut kept: Vec<WordHintDraft> = Vec::new();
+    for entry in entries {
+        let hanzi = entry.hanzi.trim();
+        if hanzi.is_empty() {
+            continue;
+        }
+        let Some(target) = target_for(targets, hanzi) else {
+            continue;
+        };
+        let Some(signal) = normalize_signal(&entry.signal) else {
+            continue;
+        };
+        if !entry.confidence.is_finite() {
+            continue;
+        }
+        let confidence = entry.confidence.clamp(0.0, 1.0);
+        let evidence: String = entry
+            .evidence
+            .trim()
+            .chars()
+            .take(HINT_EVIDENCE_CHARS)
+            .collect();
+        if evidence.is_empty() {
+            continue;
+        }
+        let draft = WordHintDraft {
+            word_id: target.word_id,
+            signal: signal.to_owned(),
+            confidence,
+            evidence,
+        };
+        match kept.iter_mut().find(|hint| hint.word_id == draft.word_id) {
+            Some(existing) if draft.confidence > existing.confidence => *existing = draft,
+            Some(_) => {}
+            None => kept.push(draft),
+        }
+    }
+    // Strongest first, so the store writes the ones that matter first and a
+    // test can assert an order without knowing the model's order.
+    kept.sort_by(|left, right| right.confidence.total_cmp(&left.confidence));
+    kept
+}
+
+/// The opt-in dialogue pass: ask for difficulty signals, validate the answer
+/// against the dialogue's own words, and store the survivors as hints.
+///
+/// Nothing here touches `reviews`: a hint is a prior for the new-word order,
+/// not an assessment. The caller decides what a failure means; [`ingest_with`]
+/// logs and continues.
+async fn analyse_dialogue<F>(
+    ask: &F,
+    pool: &station_store::Pool,
+    owner_id: Uuid,
+    project_id: Uuid,
+    dump_id: Uuid,
+    sliced: &SlicedDump,
+) -> Result<u64, PipelineError>
+where
+    F: Fn(&'static str, &str) -> AskFuture,
+{
+    let targets = dump_hint_targets(pool, owner_id, dump_id).await?;
+    if targets.is_empty() {
+        return Ok(0);
+    }
+    let conversation = dialogue_text(sliced);
+    if conversation.trim().is_empty() {
+        return Ok(0);
+    }
+    let reply = ask(prompts::DIALOGUE_HINTS, &conversation).await?;
+    let entries: Vec<HintEntry> = parse_json(&reply)?;
+    let drafts = validate_hints(entries, &targets);
+    if drafts.is_empty() {
+        return Ok(0);
+    }
+    let inserted = insert_hints(pool, owner_id, project_id, dump_id, &drafts).await?;
+    Ok(inserted)
 }
 
 /// One dictionary lookup's reply entry.
@@ -682,10 +911,10 @@ mod tests {
         let bob_project = station_store::seed_default_project(&pool, bob.id)
             .await
             .expect("bob's Main");
-        station_store::index_dump(&pool, alice.id, alice_project.id, &sentence, &sliced)
+        station_store::index_dump(&pool, alice.id, alice_project.id, &sentence, &sliced, false)
             .await
             .expect("index alice's word");
-        station_store::index_dump(&pool, bob.id, bob_project.id, &sentence, &sliced)
+        station_store::index_dump(&pool, bob.id, bob_project.id, &sentence, &sliced, false)
             .await
             .expect("index bob's word");
 
@@ -892,5 +1121,247 @@ mod tests {
         )
         .expect("two entries");
         assert!(entry_for(&entries, "发").is_none());
+    }
+
+    fn target(word_id: Uuid, hanzi: &str) -> HintTarget {
+        HintTarget {
+            word_id,
+            hanzi: hanzi.to_owned(),
+        }
+    }
+
+    fn hint_entries(reply: &str) -> Vec<HintEntry> {
+        parse_json(reply).expect("hint entries")
+    }
+
+    /// The validation the issue asks for: an invented word is dropped, an
+    /// unknown signal is dropped, the evidence is bounded and the confidence
+    /// is clamped to 0..1.
+    #[test]
+    fn hints_keep_only_words_the_dialogue_used_and_bound_their_evidence() {
+        let study = Uuid::new_v4();
+        let chinese = Uuid::new_v4();
+        let targets = [target(study, "学习"), target(chinese, "中文")];
+        let long = "这".repeat(500);
+        let entries = hint_entries(&format!(
+            r#"[{{"hanzi":"学习","signal":"repeated","evidence":"我学习，学习中文。","confidence":0.8}},
+                {{"hanzi":"发明","signal":"repeated","evidence":"invented","confidence":0.9}},
+                {{"hanzi":"中文","signal":"made_up_signal","evidence":"x","confidence":0.9}},
+                {{"hanzi":"中文","signal":"avoided","evidence":"{long}","confidence":1.7}}]"#
+        ));
+        let kept = validate_hints(entries, &targets);
+        assert_eq!(
+            kept.len(),
+            2,
+            "the invented word and the bad signal are gone"
+        );
+        let study_hint = kept
+            .iter()
+            .find(|hint| hint.word_id == study)
+            .expect("学习 is present");
+        assert_eq!(study_hint.signal, "repeated");
+        assert_eq!(study_hint.confidence, 0.8);
+        let chinese_hint = kept
+            .iter()
+            .find(|hint| hint.word_id == chinese)
+            .expect("中文 is present");
+        assert_eq!(chinese_hint.signal, "avoided");
+        assert_eq!(chinese_hint.confidence, 1.0, "1.7 is clamped");
+        assert_eq!(chinese_hint.evidence.chars().count(), HINT_EVIDENCE_CHARS);
+        assert!(kept[0].confidence >= kept[1].confidence, "strongest first");
+    }
+
+    /// One hint per word: the model may name a word twice, and the stronger
+    /// suspicion is the one stored.
+    #[test]
+    fn a_word_named_twice_keeps_its_strongest_hint() {
+        let word = Uuid::new_v4();
+        let targets = [target(word, "学习")];
+        let entries = hint_entries(
+            r#"[{"hanzi":"学习","signal":"repeated","evidence":"学习","confidence":0.3},
+                {"hanzi":"学习","signal":"asked_to_explain","evidence":"学习是什么意思？","confidence":0.9}]"#,
+        );
+        let kept = validate_hints(entries, &targets);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].signal, "asked_to_explain");
+        assert_eq!(kept[0].confidence, 0.9);
+    }
+
+    /// A brain and a workspace for one ingest test.
+    async fn one_project(pool: &station_store::Pool) -> (Uuid, Uuid) {
+        let owner = station_store::sign_in(
+            pool,
+            &format!("dialogue-{}", Uuid::new_v4().simple()),
+            None,
+            None,
+        )
+        .await
+        .expect("sign in")
+        .id;
+        let project = station_store::seed_default_project(pool, owner)
+            .await
+            .expect("Main")
+            .id;
+        (owner, project)
+    }
+
+    /// The slice reply for one three-word sentence, whichever text asks.
+    fn one_sentence(text: &str, words: &[&str]) -> String {
+        serde_json::json!({
+            "contains_chinese": true,
+            "sentences": [{ "text": text, "words": words }],
+        })
+        .to_string()
+    }
+
+    /// Without the checkbox there is no dialogue call and no hint: the
+    /// ordinary paste path must not pay for the analysis.
+    #[tokio::test]
+    async fn a_paste_without_the_checkbox_never_asks_for_hints() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (owner, project) = one_project(&pool).await;
+        let analyses = std::cell::Cell::new(0);
+        let (tx, _rx) = mpsc::channel(16);
+        let report = ingest_with(
+            &pool,
+            owner,
+            project,
+            "我学习中文。",
+            false,
+            tx,
+            |system: &'static str, user: &str| {
+                if system == prompts::DIALOGUE_HINTS {
+                    analyses.set(analyses.get() + 1);
+                    return Box::pin(async { Ok("[]".to_owned()) });
+                }
+                let reply = if system == prompts::SLICE_AND_DICE {
+                    one_sentence("我学习中文。", &["我", "学习", "中文"])
+                } else {
+                    "[]".to_owned()
+                };
+                let _ = user;
+                Box::pin(async move { Ok(reply) })
+            },
+        )
+        .await
+        .expect("an ordinary paste succeeds");
+        assert_eq!(analyses.get(), 0, "no checkbox, no analysis call");
+        assert_eq!(report.hints, 0);
+        let hints = station_store::project_hints(&pool, owner, project, 10)
+            .await
+            .expect("read the hints");
+        assert!(hints.is_empty());
+    }
+
+    /// With the checkbox, a mocked gateway's hints are validated against the
+    /// dialogue's words, stored, and never counted as reviews — and the
+    /// resulting prior puts the most strongly suspected word first in the
+    /// cold-start queue.
+    #[tokio::test]
+    async fn dialogue_hints_are_validated_stored_and_never_become_reviews() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (owner, project) = one_project(&pool).await;
+        let (tx, _rx) = mpsc::channel(16);
+        let report = ingest_with(
+            &pool,
+            owner,
+            project,
+            "我学习中文。",
+            true,
+            tx,
+            |system: &'static str, user: &str| {
+                let reply = match system {
+                    prompts::SLICE_AND_DICE => {
+                        one_sentence("我学习中文。", &["我", "学习", "中文"])
+                    }
+                    prompts::DICTIONARY => "[]".to_owned(),
+                    prompts::DIALOGUE_HINTS => {
+                        assert!(user.contains("我学习中文。"), "the dialogue is the prompt");
+                        r#"[{"hanzi":"学习","signal":"repeated","evidence":"我学习，学习中文。","confidence":0.8},
+                            {"hanzi":"发明","signal":"repeated","evidence":"invented","confidence":0.9},
+                            {"hanzi":"我","signal":"asked_to_explain","evidence":"我是什么意思？","confidence":0.95}]"#
+                            .to_owned()
+                    }
+                    other => panic!("unexpected prompt: {other}"),
+                };
+                Box::pin(async move { Ok(reply) })
+            },
+        )
+        .await
+        .expect("a dialogue ingest succeeds");
+        assert_eq!(report.hints, 2, "the invented word is dropped");
+        assert!(report.note.contains("suspected 2 difficult words"));
+
+        let hints = station_store::project_hints(&pool, owner, project, 10)
+            .await
+            .expect("read the hints");
+        assert_eq!(hints.len(), 2);
+        assert!(
+            !hints.iter().any(|hint| hint.hanzi == "发明"),
+            "a word the dialogue does not contain is not a hint"
+        );
+
+        // No review, no card, no error: hints are a separate table and a
+        // separate idea.
+        let stats = station_store::stats(&pool, owner, project, Utc::now())
+            .await
+            .expect("the project's numbers");
+        assert_eq!(stats.reviews, 0, "a hint is never a review");
+        assert_eq!(stats.cards, 0);
+
+        // Cold start: the stronger suspicion is introduced first, even
+        // though 我 was harvested before 学习.
+        let new = station_store::new_words(&pool, owner, project, 10)
+            .await
+            .expect("the new pile");
+        assert_eq!(new[0].hanzi, "我");
+        assert_eq!(new[0].real_reviews, 0);
+        assert_eq!(new[0].hint_confidence, 0.95);
+    }
+
+    /// A gateway failure in the analysis logs and continues: the archive
+    /// phase already succeeded, so the job must finish rather than fail.
+    #[tokio::test]
+    async fn a_dialogue_analysis_failure_does_not_fail_the_ingest() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let (owner, project) = one_project(&pool).await;
+        let (tx, _rx) = mpsc::channel(16);
+        let report = ingest_with(
+            &pool,
+            owner,
+            project,
+            "我学习中文。",
+            true,
+            tx,
+            |system: &'static str, _user: &str| {
+                let result = match system {
+                    prompts::SLICE_AND_DICE => {
+                        Ok(one_sentence("我学习中文。", &["我", "学习", "中文"]))
+                    }
+                    prompts::DICTIONARY => Ok("[]".to_owned()),
+                    prompts::DIALOGUE_HINTS => Err(PipelineError::Unparseable {
+                        reason: "the gateway is down".to_owned(),
+                        head: String::new(),
+                        tail: String::new(),
+                    }),
+                    other => panic!("unexpected prompt: {other}"),
+                };
+                Box::pin(async move { result })
+            },
+        )
+        .await
+        .expect("the ingest survives a failed analysis");
+        assert_eq!(report.hints, 0);
+        assert_eq!(report.counts.sentences, 1);
+        let hints = station_store::project_hints(&pool, owner, project, 10)
+            .await
+            .expect("read the hints");
+        assert!(hints.is_empty());
     }
 }

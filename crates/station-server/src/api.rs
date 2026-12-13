@@ -137,6 +137,10 @@ async fn queue(
 #[derive(Debug, Deserialize)]
 struct IngestRequest {
     text: String,
+    /// The paste screen's opt-in: "This is a conversation I took part in".
+    /// Absent means an ordinary paste, and no dialogue analysis.
+    #[serde(default)]
+    dialogue: bool,
 }
 
 /// `POST /api/projects/{id}/ingest`: the paste, queued and answered at once.
@@ -156,7 +160,14 @@ async fn ingest(
             station_pipeline::MAX_PASTE_CHARS
         )));
     }
-    let job = station_store::enqueue(&state.pool, user.id, project_id, &request.text).await?;
+    let job = station_store::enqueue(
+        &state.pool,
+        user.id,
+        project_id,
+        &request.text,
+        request.dialogue,
+    )
+    .await?;
     Ok((axum::http::StatusCode::ACCEPTED, Json(job)))
 }
 

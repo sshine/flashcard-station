@@ -99,7 +99,15 @@ async fn run(
         })
     };
 
-    let ingest = station_pipeline::ingest(llm, pool, owner_id, job.project_id, &text, progress_tx);
+    let ingest = station_pipeline::ingest(
+        llm,
+        pool,
+        owner_id,
+        job.project_id,
+        &text,
+        job.dialogue,
+        progress_tx,
+    );
     tokio::pin!(ingest);
 
     // The cancel button flips a column; the select turns that into a dropped

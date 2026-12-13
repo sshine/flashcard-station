@@ -93,6 +93,30 @@ async fn reply(State(delay): State<u64>, Json(body): Json<Value>) -> Json<Value>
             })
             .collect();
         Value::Array(entries).to_string()
+    } else if system.contains("difficulty detector") {
+        // One word the dialogue really contains — the first Han character —
+        // and one the model invented, so the pipeline's validation has
+        // something to drop.
+        let hanzi = user
+            .chars()
+            .find(|character| ('\u{4e00}'..='\u{9fff}').contains(character))
+            .map(|character| character.to_string())
+            .unwrap_or_else(|| "我".to_owned());
+        Value::Array(vec![
+            json!({
+                "hanzi": hanzi,
+                "signal": "repeated",
+                "evidence": format!("{hanzi}{hanzi}"),
+                "confidence": 0.8,
+            }),
+            json!({
+                "hanzi": "不存在的词",
+                "signal": "repeated",
+                "evidence": "invented",
+                "confidence": 0.9,
+            }),
+        ])
+        .to_string()
     } else {
         "ok".to_owned()
     };

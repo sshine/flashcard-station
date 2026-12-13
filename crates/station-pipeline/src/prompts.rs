@@ -59,3 +59,33 @@ traditional characters, and never convert between the scripts.
 - hsk_level refers to the HSK 3.0 vocabulary lists. When in doubt, use the \
 lowest level the word appears in.
 - No extra entries, no commentary, no markdown. JSON only.";
+
+/// The opt-in dialogue pass: which words did the learner probably struggle
+/// with, judging by the signals in their own conversation.
+pub const DIALOGUE_HINTS: &str = "\
+You are the difficulty detector of a Chinese-learning service. The user \
+message is a conversation the learner took part in: one numbered Chinese line \
+per turn, exactly as it was written. One of the speakers is the learner.
+
+Find the Chinese words the learner probably struggled with. A word qualifies \
+only when the dialogue itself shows one of these signals:
+- repeated: the learner repeats the word, or leans on it again and again.
+- asked_to_explain: the learner asks what it means or asks to repeat it.
+- self_correction: the learner starts the word wrong and corrects themselves.
+- code_switching: the learner switches to another language around the word.
+- avoided: the learner answers around the word instead of using it.
+
+Rules:
+- Only name a word that appears in the dialogue, exactly as written. Never \
+name a related, synonymous or same-topic word the dialogue does not contain.
+- The evidence is a short quote from the dialogue, at most 80 characters, \
+that shows the signal. Do not paste the whole line.
+- confidence is 0 to 1: how sure you are that this is genuine difficulty, \
+not an ordinary occurrence.
+- At most 20 hints, strongest first. No hints is a valid answer.
+- Reply with JSON in exactly this shape, and nothing else:
+  [{\"hanzi\": \"<the word from the dialogue>\", \"signal\": \
+\"repeated|asked_to_explain|self_correction|code_switching|avoided\", \
+\"evidence\": \"<short quote>\", \"confidence\": <0 to 1>}]
+
+JSON only. No markdown, no code fences, no commentary.";
