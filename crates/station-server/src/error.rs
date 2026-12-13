@@ -20,6 +20,9 @@ pub enum StartupError {
     #[error("{0}")]
     Retention(#[from] station_srs::InvalidRetention),
 
+    #[error("the new-word order {0:?} is not fsrs6 or components")]
+    SrsAlgorithm(String),
+
     #[error("the LLM gateway's environment (OPENCODE_API_KEY): {0}")]
     Llm(#[from] station_pipeline::PipelineError),
 

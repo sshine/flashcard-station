@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 station-srs = { workspace = true }
+station-srs-components = { workspace = true }
 station-store = { workspace = true }
 station-pipeline = { workspace = true }
 axum = { workspace = true, features = ["http1", "json", "query", "tokio"] }

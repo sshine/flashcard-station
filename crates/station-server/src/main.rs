@@ -13,6 +13,7 @@ mod frontpage;
 mod health;
 mod jobs;
 mod oidc;
+mod order;
 mod session;
 mod state;
 #[cfg(test)]
@@ -100,6 +101,8 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
     // on its first authenticated request.
 
     let scheduler = station_srs::Scheduler::fsrs6(args.desired_retention)?;
+    let srs_algorithm = station_srs_components::Algorithm::parse(&args.srs_algorithm)
+        .map_err(|err| error::StartupError::SrsAlgorithm(err.to_string()))?;
 
     // The gateway's key comes from the environment rig reads; failing here,
     // at startup, is a deployment missing its secret, and saying so is
@@ -138,6 +141,7 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
             session_key,
             max_new_cards: args.max_new_cards,
             max_due_cards: args.max_due_cards,
+            srs_algorithm,
             tutor_sentences: args.tutor_sentences,
             tutor_words: args.tutor_words,
             oidc: provider,
@@ -159,6 +163,8 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
 /// range. Clap has already parsed everything else.
 fn validate(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
     station_srs::Scheduler::fsrs6(args.desired_retention)?;
+    station_srs_components::Algorithm::parse(&args.srs_algorithm)
+        .map_err(|err| error::StartupError::SrsAlgorithm(err.to_string()))?;
     Ok(())
 }
 

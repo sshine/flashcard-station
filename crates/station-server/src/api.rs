@@ -128,7 +128,8 @@ async fn queue(
         .clamp(1, 100);
     let due = station_store::due_cards(&state.pool, user.id, project_id, now, size).await?;
     let room = (size - due.len() as i64).max(0);
-    let new = station_store::new_words(&state.pool, user.id, project_id, room).await?;
+    let mut new = station_store::new_words(&state.pool, user.id, project_id, room).await?;
+    crate::order::reorder(&mut new, state.config.srs_algorithm);
     let stats = station_store::stats(&state.pool, user.id, project_id, now).await?;
     Ok(Json(Queue { due, new, stats }))
 }

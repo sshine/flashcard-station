@@ -642,6 +642,7 @@ mod tests {
                 session_key: [7u8; 32],
                 max_new_cards: 1,
                 max_due_cards: 1,
+                srs_algorithm: station_srs_components::Algorithm::Frequency,
                 tutor_sentences: 1,
                 tutor_words: 1,
                 oidc: Oidc {

@@ -139,6 +139,12 @@ pub struct ServeArgs {
     #[arg(long, env = "STATION_DESIRED_RETENTION", default_value_t = 0.9)]
     pub desired_retention: f64,
 
+    /// Which new-word order to serve: `fsrs6` (the harvested order) or
+    /// `components` (the experimental compounding order). Review scheduling
+    /// stays FSRS-6 either way.
+    #[arg(long, env = "STATION_SRS_ALGORITHM", default_value = "fsrs6")]
+    pub srs_algorithm: String,
+
     #[command(flatten)]
     pub oidc: OidcArgs,
 

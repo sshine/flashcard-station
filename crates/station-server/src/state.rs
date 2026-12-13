@@ -67,6 +67,8 @@ pub struct Config {
     pub max_new_cards: i64,
     /// Due cards a training session draws.
     pub max_due_cards: i64,
+    /// Which new-word order the queue serves.
+    pub srs_algorithm: station_srs_components::Algorithm,
     /// How many sentences the agent-tutor page quotes.
     pub tutor_sentences: i64,
     /// How many words the agent-tutor page lists.
