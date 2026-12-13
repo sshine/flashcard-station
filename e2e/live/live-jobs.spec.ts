@@ -44,8 +44,8 @@ test("a paste job survives leaving the screen and finishes", async ({ context, p
   const project = await createProject(context);
   try {
     await page.goto("/app#paste");
-    await expect(page.locator(".paste select option").first()).toBeAttached();
-    await page.selectOption(".paste select", project.id);
+    await expect(page.locator(".project-choice").first()).toBeAttached();
+    await page.locator(`#project-${project.id}`).click();
     await page.fill(".paste textarea", TEXT);
 
     const started = Date.now();
@@ -100,8 +100,8 @@ test("a live paste can be cancelled", async ({ context, page }) => {
   const project = await createProject(context);
   try {
     await page.goto("/app#paste");
-    await expect(page.locator(".paste select option").first()).toBeAttached();
-    await page.selectOption(".paste select", project.id);
+    await expect(page.locator(".project-choice").first()).toBeAttached();
+    await page.locator(`#project-${project.id}`).click();
     await page.fill(".paste textarea", TEXT);
     await page.getByRole("button", { name: "Feed it" }).click();
     await expect(page.locator(".log .active")).toBeVisible();
