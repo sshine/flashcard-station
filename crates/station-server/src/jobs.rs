@@ -99,7 +99,12 @@ async fn run(
         })
     };
 
-    let ingest = station_pipeline::ingest(
+    // Boxed so the cancelled arm can drop it. A completed future has already
+    // dropped its locals, including the progress sender; a cancelled one has
+    // not, and while it holds the sender the forward task waits on a channel
+    // that never closes — one cancel would wedge the worker for every later
+    // paste. Dropping the future closes the channel so the forward can end.
+    let mut ingest = Box::pin(station_pipeline::ingest(
         llm,
         pool,
         owner_id,
@@ -107,8 +112,7 @@ async fn run(
         &text,
         job.dialogue,
         progress_tx,
-    );
-    tokio::pin!(ingest);
+    ));
 
     // The cancel button flips a column; the select turns that into a dropped
     // future — the request in flight goes with it.
@@ -116,6 +120,7 @@ async fn run(
         result = &mut ingest => Some(result),
         _ = cancelled(pool, job.id) => None,
     };
+    drop(ingest);
 
     match outcome {
         Some(Ok(report)) => {
