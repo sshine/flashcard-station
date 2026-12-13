@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE ingest_jobs\n           SET status = 'running', phase = 'slicing', started_at = now(), updated_at = now()\n           WHERE id = (SELECT id FROM ingest_jobs\n                       WHERE status = 'queued'\n                       ORDER BY created_at\n                       LIMIT 1 FOR UPDATE SKIP LOCKED)\n           RETURNING id, project_id, (analysis_mode = 'dialogue') AS \"dialogue!\",\n                     status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at,\n                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,\n                     (SELECT unloaded_at FROM dumps WHERE id = ingest_jobs.dump_id) AS unloaded_at,\n                     text",
+  "query": "INSERT INTO ingest_jobs (project_id, text, analysis_mode, script)\n           SELECT p.id, $3, CASE WHEN $4::boolean THEN 'dialogue' ELSE 'text' END, $5\n           FROM projects p WHERE p.id = $1 AND p.owner_id = $2\n           RETURNING id, project_id, (analysis_mode = 'dialogue') AS \"dialogue!\",\n                     status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at,\n                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,\n                     NULL::timestamptz AS unloaded_at",
   "describe": {
     "columns": [
       {
@@ -201,21 +201,16 @@
         "name": "unloaded_at",
         "type_info": "Timestamptz",
         "origin": "Expression"
-      },
-      {
-        "ordinal": 19,
-        "name": "text",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "ingest_jobs",
-            "name": "text"
-          }
-        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Text"
+      ]
     },
     "nullable": [
       false,
@@ -236,9 +231,8 @@
       true,
       true,
       true,
-      null,
-      false
+      null
     ]
   },
-  "hash": "f1c151d5c310c52a3931a85a2489a7eebed81c690a2fa524b6f118a66f81bf86"
+  "hash": "634adbc79ebd5b5fec215bd6edfa5200c564f5c0d736abbc9e2c478e6e2140eb"
 }

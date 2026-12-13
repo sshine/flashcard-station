@@ -359,6 +359,19 @@ button:disabled {
   margin-top: 0.25rem;
 }
 
+/* The hint stays behind a button: a card's answer is never on screen until
+   the learner asks for the foothold. */
+.hint-button-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.75rem;
+}
+
+.hint-button {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.9rem;
+}
+
 .helper-pinyin {
   color: var(--muted);
 }
@@ -640,6 +653,23 @@ button:disabled {
   padding: 0.75rem 1rem;
 }
 
+/* The script preference: three radios, boxed like the card toggles. */
+.settings .conversion {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.75rem 1rem;
+  margin: 0;
+}
+
+.settings .conversion legend {
+  padding: 0 0.25rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
 .settings h2 {
   font-size: 1.1rem;
   margin: 0.5rem 0 0;
@@ -791,15 +821,13 @@ button:disabled {
 
 .calendar {
   display: grid;
-  grid-template-rows: repeat(7, 1fr);
-  grid-auto-flow: column;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
   gap: 2px;
   margin-top: 0.5rem;
 }
 
 .calendar .cell {
-  width: 0.9rem;
-  height: 0.9rem;
+  aspect-ratio: 1;
   border-radius: 2px;
   background: var(--line);
 }

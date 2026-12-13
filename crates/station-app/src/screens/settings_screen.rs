@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use crate::api::{self, Project};
 use crate::app::Screen;
 use crate::screens::Header;
-use crate::settings::{SESSION_SIZES, Settings};
+use crate::settings::{Conversion, SESSION_SIZES, Settings};
 
 /// The settings.
 #[component]
@@ -26,8 +26,12 @@ pub fn SettingsScreen(
         set_settings.update(|value| value.show_definition = !value.show_definition);
         settings.get_untracked().save();
     };
-    let toggle_helpers = move |_| {
-        set_settings.update(|value| value.show_helpers = !value.show_helpers);
+    let toggle_hints = move |_| {
+        set_settings.update(|value| value.show_hints = !value.show_hints);
+        settings.get_untracked().save();
+    };
+    let choose_conversion = move |conversion: Conversion| {
+        set_settings.update(|value| value.conversion = conversion);
         settings.get_untracked().save();
     };
 
@@ -128,10 +132,10 @@ pub fn SettingsScreen(
                     <label>
                         <input
                             type="checkbox"
-                            prop:checked=move || settings.get().show_helpers
-                            on:change=toggle_helpers
+                            prop:checked=move || settings.get().show_hints
+                            on:change=toggle_hints
                         />
-                        " Show helper cards"
+                        " Show a hint button on each card"
                     </label>
                     <label>
                         "Cards per set "
@@ -157,6 +161,43 @@ pub fn SettingsScreen(
                         </select>
                     </label>
                 </div>
+
+                // The conversion is a property of the paste, not the card:
+                // the model normalizes the text before it is indexed.
+                <fieldset class="conversion">
+                    <legend>"Conversion"</legend>
+                    <label>
+                        <input
+                            type="radio"
+                            name="conversion"
+                            prop:checked=move || settings.get().conversion == Conversion::Simplified
+                            on:change=move |_| choose_conversion(Conversion::Simplified)
+                        />
+                        " Prefer Simplified"
+                    </label>
+                    <label>
+                        <input
+                            type="radio"
+                            name="conversion"
+                            prop:checked=move || settings.get().conversion == Conversion::Traditional
+                            on:change=move |_| choose_conversion(Conversion::Traditional)
+                        />
+                        " Prefer Traditional"
+                    </label>
+                    <label>
+                        <input
+                            type="radio"
+                            name="conversion"
+                            prop:checked=move || settings.get().conversion == Conversion::Any
+                            on:change=move |_| choose_conversion(Conversion::Any)
+                        />
+                        " Use any input"
+                    </label>
+                </fieldset>
+                <p class="hint">
+                    "Conversion applies to the next paste: the model rewrites the text \
+                     into the chosen script before it is indexed."
+                </p>
 
                 <h2>"Projects"</h2>
                 <ul class="projects">

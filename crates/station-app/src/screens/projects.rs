@@ -1,5 +1,6 @@
-//! The project picker: one button per project, filling the screen, most
-//! recently fed first — the same order the agent page lists them in.
+//! The flashcard picker: one button per project, filling the screen, most
+//! recently fed first — the same order the agent page lists them in. It is
+//! the app's entry screen: entering the app should encourage training.
 
 use leptos::prelude::*;
 
@@ -26,7 +27,7 @@ pub fn Projects(set_screen: WriteSignal<Screen>) -> impl IntoView {
         if !error.get().is_empty() {
             return view! {
                 <div class="screen">
-                    <Header title="Projects" set_screen />
+                    <Header title="Flashcards" set_screen />
                     <p class="error">{move || error.get()}</p>
                 </div>
             }
@@ -37,17 +38,25 @@ pub fn Projects(set_screen: WriteSignal<Screen>) -> impl IntoView {
         if list.is_empty() {
             return view! {
                 <div class="screen">
-                    <Header title="Projects" set_screen />
+                    <Header title="Flashcards" set_screen />
                     <p class="hint">
                         "No projects yet. Create one in the settings."
                     </p>
+                    <div class="row">
+                        <button
+                            class="primary"
+                            on:click=move |_| set_screen.set(Screen::Settings)
+                        >
+                            "Create a project"
+                        </button>
+                    </div>
                 </div>
             }
             .into_any();
         }
         view! {
             <div class="screen">
-                <Header title="Projects" set_screen />
+                <Header title="Flashcards" set_screen />
                 <div class="picker">
                     {list
                         .into_iter()

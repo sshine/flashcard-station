@@ -78,6 +78,74 @@ pub const ENRICH_CAP_PER_INGEST: u64 = 500;
 /// overruns: the JSON ends mid-string and no longer parses.
 pub const DEFAULT_LLM_MAX_TOKENS: u64 = 384_000;
 
+/// Which script the learner wants a paste normalized to.
+///
+/// The preference is per paste, chosen in the browser's settings and carried
+/// on the ingest job. `Any` leaves the text in the script it arrived in, which
+/// is the historical behaviour; either preference rewrites the words (and the
+/// sentences, as a deterministic safety net) before they are indexed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Script {
+    Simplified,
+    Traditional,
+    #[default]
+    Any,
+}
+
+impl Script {
+    /// The value stored in `ingest_jobs.script`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Script::Simplified => "simplified",
+            Script::Traditional => "traditional",
+            Script::Any => "any",
+        }
+    }
+
+    /// The stored value, or `Any` for an unknown one (a job from before the
+    /// column existed, or a database edited by hand).
+    pub fn from_stored(value: &str) -> Script {
+        match value {
+            "simplified" => Script::Simplified,
+            "traditional" => Script::Traditional,
+            _ => Script::Any,
+        }
+    }
+
+    /// The text in the chosen script, or the same text for `Any`.
+    fn normalize(self, text: &str) -> String {
+        match self {
+            Script::Simplified => hanconv::t2s(text),
+            Script::Traditional => hanconv::s2t(text),
+            Script::Any => text.to_owned(),
+        }
+    }
+
+    /// A sentence and its words in the chosen script. The prompt asks for the
+    /// words already converted; this is the deterministic backstop for a
+    /// model that echoes the input instead.
+    fn normalize_sentence(self, sentence: &mut station_store::SlicedSentence) {
+        if self == Script::Any {
+            return;
+        }
+        sentence.text = self.normalize(&sentence.text);
+        for word in &mut sentence.words {
+            *word = self.normalize(word);
+        }
+    }
+}
+
+/// The per-paste choices that change how the pipeline reads a text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IngestOptions {
+    /// The paste screen's opt-in: only then is the dialogue analysed for
+    /// difficulty hints.
+    pub dialogue: bool,
+    /// The learner's conversion preference, carried from their settings.
+    pub script: Script,
+}
+
 /// The gateway, as the pipeline sees it: one model, reached through
 /// OpenCode Go.
 #[derive(Clone)]
@@ -216,9 +284,10 @@ impl From<rig_core::error::ProviderError> for PipelineError {
 /// Runs the whole pipeline for one paste, announcing phases on `progress`
 /// as they finish.
 ///
-/// `dialogue` is the paste screen's opt-in: only then does the pipeline ask
-/// for difficulty hints, and only after the archive phase has given the
-/// dialogue's words rows to attach them to.
+/// `options.dialogue` is the paste screen's opt-in: only then does the
+/// pipeline ask for difficulty hints, and only after the archive phase has
+/// given the dialogue's words rows to attach them to. `options.script` is the
+/// learner's conversion preference for the sliced words.
 ///
 /// `progress` is the server's channel; a dropped listener (a closed browser
 /// tab) does not stop the ingest — the archive still fills.
@@ -228,20 +297,21 @@ pub async fn ingest(
     owner_id: Uuid,
     project_id: Uuid,
     text: &str,
-    dialogue: bool,
+    options: IngestOptions,
     progress: mpsc::Sender<PhaseEvent>,
 ) -> Result<IngestReport, PipelineError> {
     let llm = llm.clone();
-    let ask = move |system: &'static str, user: &str| boxed_ask(&llm, system, user);
-    ingest_with(pool, owner_id, project_id, text, dialogue, progress, ask).await
+    let ask = move |system: &str, user: &str| boxed_ask(&llm, system, user);
+    ingest_with(pool, owner_id, project_id, text, options, progress, ask).await
 }
 
 /// One gateway question as the pipeline's boxed future, so the phase loops
 /// can take it through a plain `Fn` bound.
-fn boxed_ask(llm: &Llm, system: &'static str, user: &str) -> AskFuture {
+fn boxed_ask(llm: &Llm, system: &str, user: &str) -> AskFuture {
     let llm = llm.clone();
+    let system = system.to_owned();
     let user = user.to_owned();
-    Box::pin(async move { llm.ask(system, &user).await })
+    Box::pin(async move { llm.ask(&system, &user).await })
 }
 
 /// The pipeline with the gateway abstracted.
@@ -254,15 +324,16 @@ async fn ingest_with<F>(
     owner_id: Uuid,
     project_id: Uuid,
     text: &str,
-    dialogue: bool,
+    options: IngestOptions,
     progress: mpsc::Sender<PhaseEvent>,
     ask: F,
 ) -> Result<IngestReport, PipelineError>
 where
-    F: Fn(&'static str, &str) -> AskFuture,
+    F: Fn(&str, &str) -> AskFuture,
 {
     let _ = progress.send(PhaseEvent::Slicing).await;
-    let sliced = match slice_with(text, |chunk| ask(prompts::SLICE_AND_DICE, chunk)).await? {
+    let slice_prompt = prompts::slice_and_dice(options.script);
+    let sliced = match slice_with(text, options.script, |chunk| ask(&slice_prompt, chunk)).await? {
         SliceOutcome::Chinese(sliced) => sliced,
         SliceOutcome::NotChinese => {
             let stats = stats(pool, owner_id, project_id, Utc::now()).await?;
@@ -287,7 +358,7 @@ where
     };
     let _ = progress.send(PhaseEvent::Sliced).await;
 
-    let indexed = index_dump(pool, owner_id, project_id, text, &sliced, dialogue).await?;
+    let indexed = index_dump(pool, owner_id, project_id, text, &sliced, options.dialogue).await?;
     let _ = progress
         .send(PhaseEvent::Indexed {
             dump_id: indexed.dump_id,
@@ -299,7 +370,7 @@ where
     // analysis runs after indexing, so the words it names have rows, and a
     // failure anywhere inside it — gateway, parse, database — is logged and
     // swallowed: the ingest has already succeeded.
-    let hints = if dialogue {
+    let hints = if options.dialogue {
         match analyse_dialogue(&ask, pool, owner_id, project_id, indexed.dump_id, &sliced).await {
             Ok(hints) => hints,
             Err(err) => {
@@ -330,7 +401,7 @@ where
         "Indexed {} sentences, {} words ({} new); looked up {} dictionary entries.",
         indexed.counts.sentences, indexed.counts.distinct_words, indexed.counts.new_words, enriched
     );
-    if dialogue {
+    if options.dialogue {
         let word = if hints == 1 { "word" } else { "words" };
         note.push_str(&format!(
             " The dialogue analysis suspected {hints} difficult {word}."
@@ -385,15 +456,16 @@ type AskFuture =
 /// of output keeps its complete sentences and re-asks for the uncovered tail.
 pub async fn slice_and_dice(llm: &Llm, text: &str) -> Result<SliceOutcome, PipelineError> {
     let llm = llm.clone();
-    slice_with(text, move |chunk| {
-        boxed_ask(&llm, prompts::SLICE_AND_DICE, chunk)
+    let prompt = prompts::slice_and_dice(Script::Any);
+    slice_with(text, Script::Any, move |chunk| {
+        boxed_ask(&llm, &prompt, chunk)
     })
     .await
 }
 
 /// The same loop with the question abstracted, so tests can script the
 /// gateway's answers without a network or a database.
-async fn slice_with<F>(text: &str, ask: F) -> Result<SliceOutcome, PipelineError>
+async fn slice_with<F>(text: &str, script: Script, ask: F) -> Result<SliceOutcome, PipelineError>
 where
     F: Fn(&str) -> AskFuture,
 {
@@ -479,7 +551,16 @@ where
         pending.push_front((tail.to_owned(), repairs + 1));
     }
 
-    Ok(merge.finish())
+    let outcome = merge.finish();
+    Ok(match outcome {
+        SliceOutcome::Chinese(mut dump) => {
+            for sentence in &mut dump.sentences {
+                script.normalize_sentence(sentence);
+            }
+            SliceOutcome::Chinese(dump)
+        }
+        SliceOutcome::NotChinese => SliceOutcome::NotChinese,
+    })
 }
 
 /// The error a repair path reports when it cannot finish the job.
@@ -770,7 +851,7 @@ async fn analyse_dialogue<F>(
     sliced: &SlicedDump,
 ) -> Result<u64, PipelineError>
 where
-    F: Fn(&'static str, &str) -> AskFuture,
+    F: Fn(&str, &str) -> AskFuture,
 {
     let targets = dump_hint_targets(pool, owner_id, dump_id).await?;
     if targets.is_empty() {
@@ -1020,10 +1101,14 @@ mod tests {
     #[tokio::test]
     async fn an_english_paste_is_not_chinese_without_asking_the_model() {
         let asked = std::cell::Cell::new(0);
-        let outcome = slice_with("Hello, world. This is an English sentence.", |_| {
-            asked.set(asked.get() + 1);
-            Box::pin(async { Ok(r#"{"contains_chinese": false, "sentences": []}"#.to_owned()) })
-        })
+        let outcome = slice_with(
+            "Hello, world. This is an English sentence.",
+            Script::Any,
+            |_| {
+                asked.set(asked.get() + 1);
+                Box::pin(async { Ok(r#"{"contains_chinese": false, "sentences": []}"#.to_owned()) })
+            },
+        )
         .await
         .expect("a non-Chinese paste is a normal outcome");
         assert!(matches!(outcome, SliceOutcome::NotChinese));
@@ -1042,6 +1127,7 @@ mod tests {
         ]}"#;
         let outcome = slice_with(
             "這個學生說他學習中國的語言和詞彙。",
+            Script::Any,
             |_| Box::pin(async move { Ok(traditional.to_owned()) }),
         )
         .await
@@ -1060,13 +1146,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_simplified_preference_rewrites_every_sentence_and_word() {
+        let traditional_reply = r#"{"contains_chinese": true, "sentences": [
+            {"text": "這個學生說他學習中國的語言和詞彙。",
+             "words": ["這個", "學生", "說", "他", "學習", "中國", "的", "語言", "和", "詞彙"]}
+        ]}"#;
+        let outcome = slice_with(
+            "這個學生說他學習中國的語言和詞彙。",
+            Script::Simplified,
+            |_| Box::pin(async move { Ok(traditional_reply.to_owned()) }),
+        )
+        .await
+        .expect("the reply slices and converts");
+        let SliceOutcome::Chinese(dump) = outcome else {
+            panic!("Chinese expected");
+        };
+        assert_eq!(dump.sentences[0].text, "这个学生说他学习中国的语言和词汇。");
+        assert_eq!(
+            dump.sentences[0].words,
+            [
+                "这个", "学生", "说", "他", "学习", "中国", "的", "语言", "和", "词汇"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_traditional_preference_rewrites_simplified_words() {
+        let simplified_reply = r#"{"contains_chinese": true, "sentences": [
+            {"text": "这个学生说中文。", "words": ["这个", "学生", "说", "中文"]}
+        ]}"#;
+        let outcome = slice_with("这个学生说中文。", Script::Traditional, |_| {
+            Box::pin(async move { Ok(simplified_reply.to_owned()) })
+        })
+        .await
+        .expect("the reply slices and converts");
+        let SliceOutcome::Chinese(dump) = outcome else {
+            panic!("Chinese expected");
+        };
+        assert_eq!(dump.sentences[0].words, ["這個", "學生", "說", "中文"]);
+    }
+
+    #[test]
+    fn the_slice_prompt_states_the_learners_preference() {
+        let any = prompts::slice_and_dice(Script::Any);
+        assert!(any.contains("never convert between the two scripts"));
+        let simplified = prompts::slice_and_dice(Script::Simplified);
+        assert!(simplified.contains("write every word in Simplified Chinese"));
+        assert!(!simplified.contains("never convert"));
+        let traditional = prompts::slice_and_dice(Script::Traditional);
+        assert!(traditional.contains("write every word in Traditional Chinese"));
+    }
+
+    #[tokio::test]
     async fn an_english_only_chunk_inside_a_mixed_paste_is_skipped() {
         // Two chunks: the first is long English-only text, the second is
         // Chinese. Only the Chinese chunk is asked about.
         let english = "word ".repeat(600);
         let text = format!("{english}\n這個學生說他學習中國的語言。");
         let asked = std::cell::Cell::new(0);
-        let outcome = slice_with(&text, |chunk| {
+        let outcome = slice_with(&text, Script::Any, |chunk| {
             asked.set(asked.get() + 1);
             assert!(chunk.contains('學'), "only the Chinese chunk is asked");
             Box::pin(async {
@@ -1229,14 +1367,14 @@ mod tests {
             owner,
             project,
             "我学习中文。",
-            false,
+            IngestOptions::default(),
             tx,
-            |system: &'static str, user: &str| {
+            |system: &str, user: &str| {
                 if system == prompts::DIALOGUE_HINTS {
                     analyses.set(analyses.get() + 1);
                     return Box::pin(async { Ok("[]".to_owned()) });
                 }
-                let reply = if system == prompts::SLICE_AND_DICE {
+                let reply = if system.starts_with("You are the lexical analyzer") {
                     one_sentence("我学习中文。", &["我", "学习", "中文"])
                 } else {
                     "[]".to_owned()
@@ -1271,11 +1409,14 @@ mod tests {
             owner,
             project,
             "我学习中文。",
-            true,
+            IngestOptions {
+                dialogue: true,
+                script: Script::Any,
+            },
             tx,
-            |system: &'static str, user: &str| {
+            |system: &str, user: &str| {
                 let reply = match system {
-                    prompts::SLICE_AND_DICE => {
+                    _ if system.starts_with("You are the lexical analyzer") => {
                         one_sentence("我学习中文。", &["我", "学习", "中文"])
                     }
                     prompts::DICTIONARY => "[]".to_owned(),
@@ -1337,11 +1478,14 @@ mod tests {
             owner,
             project,
             "我学习中文。",
-            true,
+            IngestOptions {
+                dialogue: true,
+                script: Script::Any,
+            },
             tx,
-            |system: &'static str, _user: &str| {
+            |system: &str, _user: &str| {
                 let result = match system {
-                    prompts::SLICE_AND_DICE => {
+                    _ if system.starts_with("You are the lexical analyzer") => {
                         Ok(one_sentence("我学习中文。", &["我", "学习", "中文"]))
                     }
                     prompts::DICTIONARY => Ok("[]".to_owned()),

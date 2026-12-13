@@ -40,17 +40,20 @@ pub struct Job {
 ///
 /// `dialogue` is the paste screen's opt-in: true stores `analysis_mode =
 /// 'dialogue'`, and the worker then asks the gateway for difficulty hints.
+/// `script` is the paste's conversion preference (`simplified`,
+/// `traditional`, or `any`), carried to the worker that slices it.
 pub async fn enqueue(
     pool: &PgPool,
     owner_id: Uuid,
     project_id: Uuid,
     text: &str,
     dialogue: bool,
+    script: &str,
 ) -> Result<Job, StoreError> {
     let job = sqlx::query_as!(
         Job,
-        r#"INSERT INTO ingest_jobs (project_id, text, analysis_mode)
-           SELECT p.id, $3, CASE WHEN $4::boolean THEN 'dialogue' ELSE 'text' END
+        r#"INSERT INTO ingest_jobs (project_id, text, analysis_mode, script)
+           SELECT p.id, $3, CASE WHEN $4::boolean THEN 'dialogue' ELSE 'text' END, $5
            FROM projects p WHERE p.id = $1 AND p.owner_id = $2
            RETURNING id, project_id, (analysis_mode = 'dialogue') AS "dialogue!",
                      status, phase, sentences, words, new_words,
@@ -60,7 +63,8 @@ pub async fn enqueue(
         project_id,
         owner_id,
         text,
-        dialogue
+        dialogue,
+        script
     )
     .fetch_optional(pool)
     .await?
@@ -70,7 +74,10 @@ pub async fn enqueue(
 
 /// The oldest queued job, claimed for this worker. SKIP LOCKED so a second
 /// worker (a rolling deploy) never picks the same row.
-pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
+///
+/// The pair after the job is its text and its script preference: the worker
+/// needs both to run the slice prompt.
+pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String, String)>, StoreError> {
     let claimed = sqlx::query!(
         r#"UPDATE ingest_jobs
            SET status = 'running', phase = 'slicing', started_at = now(), updated_at = now()
@@ -83,7 +90,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                      enriched, note, error, created_at,
                      started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,
                      (SELECT unloaded_at FROM dumps WHERE id = ingest_jobs.dump_id) AS unloaded_at,
-                     text"#
+                     text, script"#
     )
     .fetch_optional(pool)
     .await?;
@@ -111,6 +118,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                 unloaded_at: row.unloaded_at,
             },
             row.text,
+            row.script,
         )
     }))
 }

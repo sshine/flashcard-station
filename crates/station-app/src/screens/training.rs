@@ -29,6 +29,14 @@ pub fn Training(
     // The card whose helpers are loaded or loading; a re-render must not
     // fetch the same card again.
     let (helpers_for, set_helpers_for) = signal(String::new());
+    // The hint is never shown unasked: the button flips this open for the
+    // card on the table, and the next card starts closed again.
+    let (hint_open, set_hint_open) = signal(false);
+    let (hint_loading, set_hint_loading) = signal(false);
+    // The card the hint was first revealed on. One card counts once, however
+    // often its hint is toggled afterwards.
+    let (hinted_for, set_hinted_for) = signal(String::new());
+    let (hints_used, set_hints_used) = signal(0usize);
     let (stats, set_stats) = signal(crate::api::Stats::default());
     let (position, set_position) = signal(0usize);
     let (flipped, set_flipped) = signal(false);
@@ -52,6 +60,10 @@ pub fn Training(
             set_error.set(String::new());
             set_helpers.set(Vec::new());
             set_helpers_for.set(String::new());
+            set_hint_open.set(false);
+            set_hint_loading.set(false);
+            set_hinted_for.set(String::new());
+            set_hints_used.set(0);
             set_position.set(0);
             set_flipped.set(false);
             set_advancing.set(false);
@@ -86,40 +98,49 @@ pub fn Training(
     let current = move || cards.get().get(position.get()).cloned();
     let finished = move || loaded.get() && position.get() >= total();
 
-    // The helper panel follows the card on the table. It is a read-only
-    // foothold, not a card: the API returns at most two words from the same
-    // dictionary, and a dismissed word stays dismissed for this browser.
-    let helper_project_id = project.id.clone();
-    Effect::new(move |_| {
-        let Some(card) = current() else {
-            set_helpers.set(Vec::new());
-            return;
-        };
-        let settings_value = settings.get();
-        let dismissed = settings_value
-            .helper_choices
-            .get(&card.word_id)
-            .is_some_and(|choice| choice == "dismissed");
-        if !settings_value.show_helpers || dismissed {
-            set_helpers.set(Vec::new());
-            return;
-        }
-        if helpers_for.get_untracked() == card.word_id {
-            return;
-        }
-        set_helpers_for.set(card.word_id.clone());
-        set_helpers.set(Vec::new());
-        let project_id = helper_project_id.clone();
-        let word_id = card.word_id.clone();
-        leptos::task::spawn_local(async move {
-            let path = format!("/api/projects/{project_id}/words/{word_id}/helpers");
-            if let Ok(set) = api::get::<HelperSet>(&path).await
-                && helpers_for.get_untracked() == word_id
-            {
-                set_helpers.set(set.helpers);
+    // The hint button: a read-only foothold, not a card. It only fetches when
+    // the person asks, so a glance at the front never gives the answer away.
+    let reveal = {
+        let project_id = project.id.clone();
+        move |_| {
+            if hint_open.get_untracked() {
+                set_hint_open.set(false);
+                return;
             }
-        });
-    });
+            let Some(card) = current() else {
+                return;
+            };
+            set_hint_open.set(true);
+            if hinted_for.get_untracked() != card.word_id {
+                set_hinted_for.set(card.word_id.clone());
+                set_hints_used.update(|used| *used += 1);
+            }
+            let dismissed = settings
+                .get_untracked()
+                .helper_choices
+                .get(&card.word_id)
+                .is_some_and(|choice| choice == "dismissed");
+            if dismissed || helpers_for.get_untracked() == card.word_id {
+                return;
+            }
+            set_helpers_for.set(card.word_id.clone());
+            set_helpers.set(Vec::new());
+            set_hint_loading.set(true);
+            let project_id = project_id.clone();
+            let word_id = card.word_id.clone();
+            leptos::task::spawn_local(async move {
+                let path = format!("/api/projects/{project_id}/words/{word_id}/helpers");
+                if let Ok(set) = api::get::<HelperSet>(&path).await
+                    && helpers_for.get_untracked() == word_id
+                {
+                    set_helpers.set(set.helpers);
+                }
+                if helpers_for.get_untracked() == word_id {
+                    set_hint_loading.set(false);
+                }
+            });
+        }
+    };
 
     // A component's children are an FnOnce closure, which would otherwise
     // move the name out of the render closure's environment on every
@@ -139,6 +160,10 @@ pub fn Training(
         let set_position = set_position;
         let set_reviewed = set_reviewed;
         let set_error = set_error;
+        let set_helpers = set_helpers;
+        let set_helpers_for = set_helpers_for;
+        let set_hint_open = set_hint_open;
+        let set_hint_loading = set_hint_loading;
         move |_: leptos::ev::MouseEvent| {
             // One rating per card: a second click during the flip-back must
             // not rate the next card with this one's intent.
@@ -182,6 +207,11 @@ pub fn Training(
                         set_position.update(|position| *position += 1);
                         set_reviewed.update(|reviewed| *reviewed += 1);
                         set_tallies.update(|tallies| tallies[tally] += 1);
+                        // The hint belongs to the card that just left.
+                        set_hint_open.set(false);
+                        set_hint_loading.set(false);
+                        set_helpers.set(Vec::new());
+                        set_helpers_for.set(String::new());
                         set_advancing.set(false);
                     }
                     Err(err) => {
@@ -207,6 +237,7 @@ pub fn Training(
         }
         if finished() {
             let reviewed = reviewed.get_untracked();
+            let hints = hints_used.get_untracked();
             // Children closures own what they capture; this clone is taken
             // per render so the render closure itself keeps nothing moved.
             let title_name = project_name.clone();
@@ -275,6 +306,15 @@ pub fn Training(
                                         )
                                     }}
                                 </p>
+                                {(hints > 0)
+                                    .then(|| {
+                                        let noun = if hints == 1 { "hint" } else { "hints" };
+                                        view! {
+                                            <p class="hint">
+                                                {format!("{hints} {noun} used this run.")}
+                                            </p>
+                                        }
+                                    })}
                             </Content>
                             <Footer>
                                 {move || {
@@ -352,57 +392,106 @@ pub fn Training(
                                     })}
                             </div>
                         </div>
+                        {settings_value.show_hints
+                            .then(|| view! {
+                                <div class="hint-button-row">
+                                    <button
+                                        class="hint-button"
+                                        aria-expanded=move || hint_open.get().to_string()
+                                        on:click=reveal.clone()
+                                    >
+                                        {move || {
+                                            if hint_open.get() { "Hide hint" } else { "Show hint" }
+                                        }}
+                                    </button>
+                                </div>
+                            })}
                         {move || {
-                            let list = helpers.get();
-                            if list.is_empty() {
+                            if !hint_open.get() {
                                 return None;
                             }
                             let word_id = current().map(|card| card.word_id).unwrap_or_default();
+                            let dismissed = settings
+                                .get()
+                                .helper_choices
+                                .get(&word_id)
+                                .is_some_and(|choice| choice == "dismissed");
                             let kept = settings
                                 .get()
                                 .helper_choices
                                 .get(&word_id)
                                 .is_some_and(|choice| choice == "kept");
+                            let loading = hint_loading.get();
+                            let list = helpers.get();
+                            let has_hint = !dismissed && !list.is_empty();
                             let dismiss_id = word_id.clone();
                             let keep_id = word_id;
                             Some(view! {
                                 <div class="training-helpers">
-                                    <p class="helper-note">"Helper, not a card"</p>
-                                    <ul class="helper-list">
-                                        {list
-                                            .into_iter()
-                                            .map(|helper| {
-                                                view! {
-                                                    <li class="helper">
-                                                        <span class="helper-hanzi">{helper.hanzi}</span>
-                                                        {helper
-                                                            .pinyin
-                                                            .map(|pinyin| view! { <span class="helper-pinyin">{pinyin}</span> })}
-                                                        {helper
-                                                            .gloss
-                                                            .map(|gloss| view! { <span class="helper-gloss">{gloss}</span> })}
-                                                        <span class="helper-kind">{helper.kind}</span>
-                                                        <span class="helper-reason">{helper.reason}</span>
-                                                    </li>
-                                                }
-                                            })
-                                            .collect::<Vec<_>>()}
-                                    </ul>
-                                    <div class="row">
-                                        <button on:click=move |_| {
-                                            set_settings.update(|value| {
-                                                value.helper_choices.insert(dismiss_id.clone(), "dismissed".to_owned());
-                                            });
-                                            settings.get_untracked().save();
-                                            set_helpers.set(Vec::new());
-                                        }>"Dismiss"</button>
-                                        <button on:click=move |_| {
-                                            set_settings.update(|value| {
-                                                value.helper_choices.insert(keep_id.clone(), "kept".to_owned());
-                                            });
-                                            settings.get_untracked().save();
-                                        }>{if kept { "Kept" } else { "Keep" }}</button>
-                                    </div>
+                                    <p class="helper-note">"Hint, not a card"</p>
+                                    {if loading {
+                                        view! { <p class="helper-empty">"Loading hint…"</p> }
+                                            .into_any()
+                                    } else if dismissed {
+                                        view! {
+                                            <p class="helper-empty">
+                                                "This card's hint was dismissed."
+                                            </p>
+                                        }
+                                            .into_any()
+                                    } else if list.is_empty() {
+                                        view! {
+                                            <p class="helper-empty">
+                                                "No hint for this card yet. It stands alone."
+                                            </p>
+                                        }
+                                            .into_any()
+                                    } else {
+                                        view! {
+                                            <ul class="helper-list">
+                                                {list
+                                                    .into_iter()
+                                                    .map(|helper| {
+                                                        view! {
+                                                            <li class="helper">
+                                                                <span class="helper-hanzi">{helper.hanzi}</span>
+                                                                {helper
+                                                                    .pinyin
+                                                                    .map(|pinyin| view! { <span class="helper-pinyin">{pinyin}</span> })}
+                                                                {helper
+                                                                    .gloss
+                                                                    .map(|gloss| view! { <span class="helper-gloss">{gloss}</span> })}
+                                                                <span class="helper-kind">{helper.kind}</span>
+                                                                <span class="helper-reason">{helper.reason}</span>
+                                                            </li>
+                                                        }
+                                                    })
+                                                    .collect::<Vec<_>>()}
+                                            </ul>
+                                        }
+                                            .into_any()
+                                    }}
+                                    {has_hint
+                                        .then(|| {
+                                            view! {
+                                                <div class="row">
+                                                    <button on:click=move |_| {
+                                                        set_settings.update(|value| {
+                                                            value.helper_choices.insert(dismiss_id.clone(), "dismissed".to_owned());
+                                                        });
+                                                        settings.get_untracked().save();
+                                                        set_helpers.set(Vec::new());
+                                                        set_hint_open.set(false);
+                                                    }>"Dismiss"</button>
+                                                    <button on:click=move |_| {
+                                                        set_settings.update(|value| {
+                                                            value.helper_choices.insert(keep_id.clone(), "kept".to_owned());
+                                                        });
+                                                        settings.get_untracked().save();
+                                                    }>{if kept { "Kept" } else { "Keep" }}</button>
+                                                </div>
+                                            }
+                                        })}
                                 </div>
                             })
                         }}

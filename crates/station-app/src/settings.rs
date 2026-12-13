@@ -11,16 +11,30 @@ pub struct Settings {
     /// How many cards one training set holds.
     #[serde(default = "default_session_size")]
     pub session_size: i64,
-    /// Show the helper panel beside a card that has footholds.
-    #[serde(default = "default_true")]
-    pub show_helpers: bool,
-    /// Per-word helper decisions: `dismissed` or `kept`, keyed by word id.
+    /// Offer the hint button on a card. A hint is never shown unasked: this
+    /// only makes the button that reveals it available.
+    #[serde(default)]
+    pub show_hints: bool,
+    /// Per-word hint decisions: `dismissed` or `kept`, keyed by word id.
     #[serde(default)]
     pub helper_choices: std::collections::BTreeMap<String, String>,
+    /// Which Chinese script a paste is normalized to. The paste carries the
+    /// choice to the server, where the slicing prompt enforces it.
+    #[serde(default)]
+    pub conversion: Conversion,
 }
 
-fn default_true() -> bool {
-    true
+/// Which script the model should convert a paste into.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Conversion {
+    /// Reply in simplified characters, converting any traditional ones.
+    Simplified,
+    /// Reply in traditional characters, converting any simplified ones.
+    Traditional,
+    /// Leave the paste in the script it arrived in.
+    #[default]
+    Any,
 }
 
 /// The set sizes the settings screen offers; 20 is the default.
@@ -59,8 +73,9 @@ impl Default for Settings {
             show_pinyin: true,
             show_definition: true,
             session_size: default_session_size(),
-            show_helpers: true,
+            show_hints: false,
             helper_choices: std::collections::BTreeMap::new(),
+            conversion: Conversion::Any,
         }
     }
 }

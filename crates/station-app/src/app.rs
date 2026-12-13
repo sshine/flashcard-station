@@ -21,7 +21,7 @@ pub enum Screen {
     Load(String),
     /// A project's whole vocabulary.
     Dictionary(api::Project),
-    /// Totals, per-project progress and the streak calendar.
+    /// Totals, per-project progress and the last two weeks of activity.
     Stats,
 }
 
@@ -97,11 +97,11 @@ fn current_fragment() -> String {
 /// The whole client-side application.
 #[component]
 pub fn App() -> impl IntoView {
-    // The paste screen is the app's entry; a fragment names its own screen
-    // and a bare `/app` is decided by `Route::Root` below.
-    let (screen, set_screen) = signal(Screen::Paste);
+    // The flashcards are the app's entry; a fragment names its own screen
+    // and a bare `/app` opens the project picker.
+    let (screen, set_screen) = signal(Screen::Projects);
     // Whether the entry screen is known. A fragment names it synchronously;
-    // a bare `/app` asks the API first, and nothing renders until it answers.
+    // a bare `/app` has nothing to fetch before it can open the flashcards.
     let (started, set_started) = signal(false);
     // A write signal for every screen to save with; reading is a prop so a
     // settings change repaints the training screen too.
@@ -115,16 +115,11 @@ pub fn App() -> impl IntoView {
         }
         match route {
             Route::Root => {
-                leptos::task::spawn_local(async move {
-                    let entry = match api::get::<Vec<api::Project>>("/api/projects").await {
-                        // A station with no project yet has nothing to paste
-                        // into: the picker (and its hint) is the entry.
-                        Ok(projects) if projects.is_empty() => Screen::Projects,
-                        _ => Screen::Paste,
-                    };
-                    set_screen.set(entry);
-                    set_started.set(true);
-                });
+                // Flashcards first: entering the app should encourage
+                // training, and a pasted text is the second-most common
+                // activity. An empty picker says how to make a project.
+                set_screen.set(Screen::Projects);
+                set_started.set(true);
             }
             Route::Paste => set_screen.set(Screen::Paste),
             Route::Projects => set_screen.set(Screen::Projects),
@@ -190,8 +185,7 @@ pub fn App() -> impl IntoView {
     });
 
     // And the other direction: a navigation writes its fragment, so a reload
-    // and a copied address land on the same screen. Nothing is written before
-    // the entry screen is known, so a bare `/app` never flashes `#paste`.
+    // and a copied address land on the same screen.
     Effect::new(move |_| {
         if !started.get() {
             return;
@@ -217,7 +211,7 @@ pub fn App() -> impl IntoView {
         // component's `impl IntoView` is its own opaque type.
         match screen.get() {
             Screen::Paste => view! {
-                <screens::ingest::Paste set_screen />
+                <screens::ingest::Paste set_screen settings />
             }
             .into_any(),
             Screen::Projects => view! {

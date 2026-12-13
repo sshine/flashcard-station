@@ -1,9 +1,33 @@
 //! The prompts. One job each, one JSON shape each, phrased so a gateway
 //! model answers with the object and nothing around it.
 
+use crate::Script;
+
 /// The universal prompt's instructions: classify the paste, and where there
 /// is Chinese, cut it into sentences and words.
-pub const SLICE_AND_DICE: &str = "\
+///
+/// The script sentence is the one part that changes with the learner's
+/// conversion preference: every other rule is the same whichever script the
+/// paste is meant to end up in.
+pub fn slice_and_dice(script: Script) -> String {
+    let script_rule = match script {
+        Script::Any => {
+            "Keep every sentence and every word exactly as the user \
+wrote it: never convert between the two scripts."
+        }
+        Script::Simplified => {
+            "Keep every sentence as the user wrote it, but write \
+every word in Simplified Chinese: convert any Traditional Chinese word to \
+Simplified Chinese before listing it."
+        }
+        Script::Traditional => {
+            "Keep every sentence as the user wrote it, but write \
+every word in Traditional Chinese: convert any Simplified Chinese word to \
+Traditional Chinese before listing it."
+        }
+    };
+    format!(
+        "\
 You are the lexical analyzer of a Chinese-learning service. The user pastes \
 text: it might be a sentence, a novel chapter, a subtitle file, a license, \
 anything.
@@ -11,9 +35,7 @@ anything.
 First decide whether the paste contains any Chinese (Han) characters.
 
 If it does:
-- Traditional and simplified characters are both Chinese. Keep every sentence \
-and every word exactly as the user wrote it: never convert between the two \
-scripts.
+- Traditional and simplified characters are both Chinese. {script_rule}
 - Ignore every kind of metadata: subtitle numbering, timestamps, speaker \
 labels, markup, file headers. Only the language content matters.
 - Split the content into its sentences. A sentence is what a subtitle line \
@@ -24,19 +46,21 @@ word (我今天很开心 → 我 / 今天 / 很 / 开心). Punctuation is never 
 word. Latin text and numbers inside a sentence are left out of the word list.
 - A line with no Chinese characters at all is not content for this service; \
 leave it out.
-- Every word you list must appear in its sentence, exactly as written. Never \
-add a related, synonymous, or same-level word the sentence does not contain: \
-the flashcards train this text, not its subject field.
+- Every word you list must appear in its sentence, up to the script \
+conversion above. Never add a related, synonymous, or same-level word the \
+sentence does not contain: the flashcards train this text, not its subject field.
 - Reply with JSON in exactly this shape, and nothing else:
-  {\"contains_chinese\": true, \"sentences\": [{\"text\": \"<the sentence>\", \
-\"words\": [\"<word>\", ...]}]}
+  {{\"contains_chinese\": true, \"sentences\": [{{\"text\": \"<the sentence>\", \
+\"words\": [\"<word>\", ...]}}]}}
 - Sentences in input order, words in reading order. Do not skip a sentence, \
 do not merge identical ones, do not translate anything.
 
 If the paste contains no Chinese at all, reply with exactly:
-  {\"contains_chinese\": false, \"sentences\": []}
+  {{\"contains_chinese\": false, \"sentences\": []}}
 
-JSON only. No markdown, no code fences, no commentary.";
+JSON only. No markdown, no code fences, no commentary."
+    )
+}
 
 /// The dictionary lookup's instructions: one entry per word asked.
 pub const DICTIONARY: &str = "\

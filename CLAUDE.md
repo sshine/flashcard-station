@@ -59,10 +59,18 @@ read-only and never become cards, reviews or queue items. Components come from
 `character_components` (migration 0010), a shared curated subset of Unihan IDS
 and the Kangxi radicals with semantic/phonetic/structural roles and
 confidence; the full `kIDS` import is the next expansion. The project
-dictionary page expands each word to show them, and a training card with
-footholds shows the same panel beside it; Keep and Dismiss are stored per word
-in the browser's settings. Keyboard-accessible and labelled "Helper, not a
-card".
+dictionary page expands each word to show them, and a training card shows the
+same panel only behind a "Show hint" button, which the settings enable
+(disabled by default); Keep and Dismiss are stored per word in the browser's
+settings, and the session summary counts the cards that used a hint.
+Keyboard-accessible and labelled "Hint, not a card".
+
+The settings also carry a per-paste conversion preference — prefer Simplified,
+prefer Traditional, or use any input — sent with `/api/projects/{id}/ingest`
+and stored on the job (`0011_script_preference`). The slicing prompt asks the
+model to write the words in the chosen script, and `station-pipeline`
+normalizes the sentences and words with `hanconv` afterwards as the
+deterministic backstop. `any` keeps the input's script.
 
 ## Login paths
 

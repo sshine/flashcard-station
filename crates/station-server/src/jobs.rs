@@ -22,11 +22,21 @@ pub fn spawn(pool: station_store::Pool, llm: station_pipeline::Llm) {
         }
         loop {
             match station_store::claim(&pool).await {
-                Ok(Some((job, text))) => {
+                Ok(Some((job, text, script))) => {
                     // The job's project names its owner; the dump's words go
                     // into that person's dictionary, not a shared one.
                     match station_store::project_owner(&pool, job.project_id).await {
-                        Ok(Some(owner_id)) => run(&pool, &llm, owner_id, job, text).await,
+                        Ok(Some(owner_id)) => {
+                            run(
+                                &pool,
+                                &llm,
+                                owner_id,
+                                job,
+                                text,
+                                station_pipeline::Script::from_stored(&script),
+                            )
+                            .await;
+                        }
                         Ok(None) => {
                             // The project vanished between the claim and the
                             // lookup; its job cascaded with it. Drop the work.
@@ -63,6 +73,7 @@ async fn run(
     owner_id: Uuid,
     job: station_store::Job,
     text: String,
+    script: station_pipeline::Script,
 ) {
     let (progress_tx, mut progress_rx) = mpsc::channel::<PhaseEvent>(16);
 
@@ -110,7 +121,10 @@ async fn run(
         owner_id,
         job.project_id,
         &text,
-        job.dialogue,
+        station_pipeline::IngestOptions {
+            dialogue: job.dialogue,
+            script,
+        },
         progress_tx,
     ));
 

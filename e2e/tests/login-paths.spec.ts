@@ -40,8 +40,8 @@ test("a signed-out browser is signed in by an approved device code", async ({
   ).toBeVisible();
 
   // The waiter polls, receives the session, and lands in the app. A bare /app
-  // is redirected to the paste screen by the app itself, fragment included.
-  await expect(waitingPage).toHaveURL(/\/app(#paste)?$/, { timeout: 20_000 });
+  // opens the flashcards, fragment included.
+  await expect(waitingPage).toHaveURL(/\/app(#projects)?$/, { timeout: 20_000 });
   const cookies = await waiting.cookies();
   expect(cookies.some((cookie) => cookie.name === "station_session")).toBe(true);
   const api = await waitingPage.evaluate(async () => {
@@ -86,7 +86,7 @@ test("a device code can be approved by hand from a signed-in browser", async ({
   await page.getByRole("button", { name: "Approve sign-in" }).click();
   await expect(page.getByText("Approved", { exact: false })).toBeVisible();
 
-  await expect(waitingPage).toHaveURL(/\/app(#paste)?$/, { timeout: 20_000 });
+  await expect(waitingPage).toHaveURL(/\/app(#projects)?$/, { timeout: 20_000 });
   await waiting.close();
 });
 

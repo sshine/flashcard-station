@@ -21,16 +21,21 @@ test.beforeEach(async ({ context }) => {
   }
 });
 
-/// A bare `/app` opens the paste screen, because the seeded archive has a
-/// project to paste into.
-async function start(page: Page) {
+/// A bare `/app` opens the flashcards, because entering the app should
+/// encourage training rather than pasting.
+async function flashcards(page: Page) {
   await page.goto("/app");
+  await expect(page.locator(".picker")).toBeVisible();
+  await expect(page).toHaveURL(/#projects$/);
+}
+
+async function pasteScreen(page: Page) {
+  await page.goto("/app#paste");
   await expect(page.locator(".paste")).toBeVisible();
 }
 
 async function settings(page: Page) {
-  await start(page);
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.goto("/app#settings");
   await expect(page.locator(".settings")).toBeVisible();
 }
 
@@ -49,7 +54,7 @@ test("creating a project shows it at once", async ({ page }) => {
 });
 
 test("the paste screen offers the projects and preselects none", async ({ page }) => {
-  await start(page);
+  await pasteScreen(page);
   await expect(page.locator(".project-choice")).toHaveCount(1);
   await expect(page.locator(".project-choice").first()).toContainText("Main");
   await expect(page.locator(".project-choice").first()).toContainText("words");
@@ -58,9 +63,11 @@ test("the paste screen offers the projects and preselects none", async ({ page }
 });
 
 test("every screen has a URL that follows it", async ({ page }) => {
-  await start(page);
+  await flashcards(page);
+  await expect(page).toHaveURL(/#projects$/);
+  await page.getByRole("button", { name: "Paste" }).click();
   await expect(page).toHaveURL(/#paste$/);
-  await page.getByRole("button", { name: "Projects" }).click();
+  await page.getByRole("button", { name: "Flashcards" }).click();
   await expect(page).toHaveURL(/#projects$/);
   await page.getByRole("button", { name: "Stats" }).click();
   await expect(page).toHaveURL(/#stats$/);

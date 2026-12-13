@@ -1,6 +1,6 @@
 //! The statistics page: totals, each project's progress, reviews per day and
-//! the streak they make. The holdout section is a plain table: rates, n,
-//! Wilson intervals and the effect size, with no chart dependency.
+//! the last two weeks of activity. The holdout section is a plain table:
+//! rates, n, Wilson intervals and the effect size, with no chart dependency.
 
 use leptos::prelude::*;
 
@@ -154,8 +154,17 @@ pub fn Stats(set_screen: WriteSignal<Screen>) -> impl IntoView {
                     }
                     Some(stats) => {
                         let totals = stats.totals;
-                        let streak = stats.streak;
                         let daily = stats.daily;
+                        // The last two weeks, positively framed: how many of
+                        // these days saw any training, never a broken streak.
+                        let recent: Vec<api::Day> = daily
+                            .iter()
+                            .rev()
+                            .take(14)
+                            .rev()
+                            .cloned()
+                            .collect();
+                        let active_days = recent.iter().filter(|day| day.reviews > 0).count();
                         let max = daily.iter().map(|day| day.reviews).max().unwrap_or(0).max(1);
                         let bars = daily
                             .iter()
@@ -170,7 +179,7 @@ pub fn Stats(set_screen: WriteSignal<Screen>) -> impl IntoView {
                                 }
                             })
                             .collect::<Vec<_>>();
-                        let cells = daily
+                        let cells = recent
                             .iter()
                             .map(|day| {
                                 let level = match day.reviews {
@@ -222,8 +231,8 @@ pub fn Stats(set_screen: WriteSignal<Screen>) -> impl IntoView {
                                     <span class="label">"due now"</span>
                                 </div>
                                 <div class="total">
-                                    <span class="number">{streak.current.to_string()}</span>
-                                    <span class="label">"day streak"</span>
+                                    <span class="number">{active_days.to_string()}</span>
+                                    <span class="label">"of the last 14 days"</span>
                                 </div>
                             </div>
 
@@ -250,11 +259,10 @@ pub fn Stats(set_screen: WriteSignal<Screen>) -> impl IntoView {
                             <h2>"Reviews per day"</h2>
                             <div class="bars">{bars}</div>
 
-                            <h2>"Streak calendar"</h2>
+                            <h2>"Recent activity"</h2>
                             <p class="hint">
                                 {format!(
-                                    "{} days now · longest {} days",
-                                    streak.current, streak.longest,
+                                    "{active_days} of the last 14 days had activity.",
                                 )}
                             </p>
                             <div class="calendar">{cells}</div>

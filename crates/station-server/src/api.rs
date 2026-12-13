@@ -152,6 +152,10 @@ struct IngestRequest {
     /// Absent means an ordinary paste, and no dialogue analysis.
     #[serde(default)]
     dialogue: bool,
+    /// Which script to normalize the paste's words into. Absent or `any`
+    /// keeps the input's script.
+    #[serde(default)]
+    conversion: station_pipeline::Script,
 }
 
 /// `POST /api/projects/{id}/ingest`: the paste, queued and answered at once.
@@ -177,6 +181,7 @@ async fn ingest(
         project_id,
         &request.text,
         request.dialogue,
+        request.conversion.as_str(),
     )
     .await?;
     Ok((axum::http::StatusCode::ACCEPTED, Json(job)))

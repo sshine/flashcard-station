@@ -92,6 +92,19 @@ test("the settings choose a set size, and the queue honours it", async ({
   expect(queue.due.length + queue.new.length).toBeLessThanOrEqual(5);
 });
 
+test("the conversion setting travels with the paste", async ({ page }) => {
+  await page.goto("/app#settings");
+  await page.getByRole("radio", { name: "Prefer Simplified" }).check();
+
+  const ingest = page.waitForRequest(
+    (request) =>
+      request.url().endsWith("/ingest") && request.method() === "POST",
+  );
+  await paste(page);
+  const body = JSON.parse((await ingest).postData() ?? "{}");
+  expect(body.conversion).toBe("simplified");
+});
+
 test("a training set draws its histogram, and Keep going starts another", async ({
   page,
 }) => {
@@ -193,7 +206,7 @@ test("the statistics page draws its totals, projects and calendar", async ({
   await page.goto("/app#stats");
   await expect(page.locator(".totals .total")).toHaveCount(5);
   await expect(page.locator(".words tbody tr", { hasText: "Main" })).toBeVisible();
-  await expect(page.locator(".calendar .cell")).toHaveCount(84);
+  await expect(page.locator(".calendar .cell")).toHaveCount(14);
 });
 
 test("the statistics page reports the holdout, and says when it has no data", async ({

@@ -161,7 +161,7 @@ async fn a_slice_reply_grows_at_the_rate_the_chunk_budget_assumes() {
         let chars = text.chars().count();
         let model = client.chat(&model);
         let mut request = CompletionRequest::new(&text)
-            .preamble(prompts::SLICE_AND_DICE)
+            .preamble(prompts::slice_and_dice(station_pipeline::Script::Any))
             .temperature(0.0)
             .max_tokens(station_pipeline::DEFAULT_LLM_MAX_TOKENS)
             .additional_params(serde_json::json!({ "reasoning_effort": "none" }));

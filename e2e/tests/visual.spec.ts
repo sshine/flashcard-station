@@ -37,8 +37,17 @@ test("the screens at phone and desktop sizes", async ({ page, context }) => {
       fullPage: true,
     });
 
-    // A bare /app opens the paste screen, and the URL says so.
+    // A bare /app opens the flashcards, and the URL says so.
     await page.goto("/app");
+    await expect(page.locator(".picker")).toBeVisible();
+    await expect(page).toHaveURL(/#projects$/);
+    await page.screenshot({
+      path: `${OUT}/flashcards-${name}.png`,
+      fullPage: true,
+    });
+
+    // Pasting is the second-most common activity, one tab away.
+    await page.goto("/app#paste");
     await expect(page.locator(".project-choice").first()).toBeVisible();
     await expect(page).toHaveURL(/#paste$/);
     await page.screenshot({ path: `${OUT}/paste-${name}.png`, fullPage: true });

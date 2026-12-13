@@ -12,6 +12,7 @@ use leptos::prelude::*;
 use crate::api::{self, Job, JobEntry, Project};
 use crate::app::Screen;
 use crate::screens::Header;
+use crate::settings::Settings;
 use crate::timer::sleep_ms;
 
 /// The key a running job's id is remembered under, so a reload or a return to
@@ -20,7 +21,7 @@ const JOB_KEY: &str = "flashcard-station:job";
 
 /// The universal prompt's front end.
 #[component]
-pub fn Paste(set_screen: WriteSignal<Screen>) -> impl IntoView {
+pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) -> impl IntoView {
     let (projects, set_projects) = signal(Vec::<Project>::new());
     let (selected, set_selected) = signal(String::new());
     // Whether the project list has arrived. The empty state belongs to a
@@ -151,6 +152,7 @@ pub fn Paste(set_screen: WriteSignal<Screen>) -> impl IntoView {
         let selected = selected.get_untracked();
         let pasted = text.get_untracked();
         let conversation = dialogue.get_untracked();
+        let conversion = settings.get_untracked().conversion;
         if selected.is_empty() || pasted.trim().is_empty() {
             set_error.set("pick a project and paste something first".to_owned());
             return;
@@ -158,7 +160,12 @@ pub fn Paste(set_screen: WriteSignal<Screen>) -> impl IntoView {
         set_error.set(String::new());
         set_text.set(String::new());
         set_dialogue.set(false);
-        let body = serde_json::json!({ "text": pasted, "dialogue": conversation }).to_string();
+        let body = serde_json::json!({
+            "text": pasted,
+            "dialogue": conversation,
+            "conversion": conversion,
+        })
+        .to_string();
         leptos::task::spawn_local(async move {
             match api::post::<Job>(&format!("/api/projects/{selected}/ingest"), &body).await {
                 Ok(job) => {

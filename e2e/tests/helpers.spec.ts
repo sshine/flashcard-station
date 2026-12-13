@@ -145,18 +145,27 @@ test("a word with no foothold stands alone", async ({ page, context }) => {
   expect(helpers.helpers).toEqual([]);
 });
 
-test("a training helper panel can be kept or dismissed", async ({
+test("a training hint is behind a button, and the summary counts it", async ({
   page,
   context,
 }) => {
-  const project = await newProject(context, "Training helpers");
+  const project = await newProject(context, "Training hints");
   await paste(page, project.id, "好女。");
 
+  // Hints are off by default: a card never gives its answer away unasked.
   await page.goto(`/app#training/${project.id}`);
   await expect(page.getByRole("heading", { name: "Training" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show hint" })).toHaveCount(0);
+
+  // The settings decide whether the button exists at all.
+  await page.goto("/app#settings");
+  await page
+    .getByRole("checkbox", { name: "Show a hint button on each card" })
+    .check();
+  await page.goto(`/app#training/${project.id}`);
 
   // Find 好 in the queue the server actually built, then rate the cards
-  // before it. A blind walk could pass it while the helper fetch was still in
+  // before it. A blind walk could pass it while the hint fetch was still in
   // flight; the queue's own order is the deterministic position.
   const queue = (await (
     await context.request.get(`${BASE}/api/projects/${project.id}/queue?size=20`)
@@ -169,8 +178,13 @@ test("a training helper panel can be kept or dismissed", async ({
     await page.getByRole("button", { name: "Good" }).click();
     await expect(page.locator(".progress")).not.toHaveText(before);
   }
+
+  // The button is there, but the hint is not: the panel waits for a click.
+  await expect(page.getByRole("button", { name: "Show hint" })).toBeVisible();
+  await expect(page.locator(".training-helpers")).toHaveCount(0);
+  await page.getByRole("button", { name: "Show hint" }).click();
   await expect(page.locator(".training-helpers")).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator(".helper-note")).toHaveText("Helper, not a card");
+  await expect(page.locator(".helper-note")).toHaveText("Hint, not a card");
   await expect(page.locator(".training-helpers")).toContainText("女");
 
   await page.getByRole("button", { name: "Keep" }).click();
@@ -178,4 +192,12 @@ test("a training helper panel can be kept or dismissed", async ({
 
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.locator(".training-helpers")).toHaveCount(0);
+
+  // Finish the set: the summary names the one hint this run used.
+  for (let step = 0; step < 20; step += 1) {
+    if (await page.locator(".summary").isVisible()) break;
+    await page.getByRole("button", { name: "Good" }).click();
+    await page.waitForTimeout(100);
+  }
+  await expect(page.locator(".summary")).toContainText("1 hint used this run.");
 });

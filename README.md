@@ -63,18 +63,22 @@ the words, cards and reviews stay for the restore.
   explains the station and offers the login; signed in it is the way into the
   workspace (open the app, flashcards, statistics, settings, log out).
 - `/app` — the PWA (installable, offline shell): the workspace behind the
-  login. It opens on the paste screen (the project picker when the archive
-  has no project yet), with its own navigation between the paste screen, the
-  project picker, the flashcards, the loads, the statistics and the settings.
-  The paste screen's checkbox says a paste is the learner's own conversation,
-  which is the only way dialogue analysis runs.
+  login. It opens on the flashcards — the project picker, because entering the
+  app should encourage training — with its own navigation between the
+  flashcards, the paste screen, the statistics and the settings. The paste
+  screen's checkbox says a paste is the learner's own conversation, which is
+  the only way dialogue analysis runs. The settings choose a conversion
+  preference (prefer Simplified, prefer Traditional, or use any input), which
+  travels with each paste so the slicing prompt converts the words before
+  they reach the dictionary.
   The fragments (`#paste`, `#projects`, `#stats`, `#settings`, …) are the
   screens' URLs. A project's dictionary expands each word to up to two helper
   cards — a shared character, a semantic or phonetic component from the shared
   `character_components` table, or a word at the same HSK level — labelled as
-  a helper and never added to the training queue. A training card with
-  footholds shows the same panel beside it; Keep and Dismiss are remembered
-  per word in the browser.
+  a helper and never added to the training queue. A training card only offers
+  the same helpers behind a "Show hint" button, and only when the setting
+  enables it; Keep and Dismiss are remembered per word in the browser, and the
+  session summary counts how many cards used a hint.
 - `/agents`, `/agents/{project}` — the agent-tutor pages: unstyled plain
   HTML, written for a language model with web search that arrives looking
   for a job. The first page makes it a tutor and lists the signed-in

@@ -22,8 +22,8 @@ pub fn Header(
     set_screen: leptos::prelude::WriteSignal<Screen>,
 ) -> impl IntoView {
     let tabs = [
+        ("Flashcards", Screen::Projects),
         ("Paste", Screen::Paste),
-        ("Projects", Screen::Projects),
         ("Stats", Screen::Stats),
         ("Settings", Screen::Settings),
     ];
