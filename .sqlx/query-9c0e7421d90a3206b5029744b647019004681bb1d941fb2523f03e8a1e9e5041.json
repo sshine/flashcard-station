@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_logins\n           SET status = 'approved', approved_at = now(), approved_by = $2\n           WHERE code_hash = $1 AND status = 'pending' AND expires_at > now()\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "device_logins",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9c0e7421d90a3206b5029744b647019004681bb1d941fb2523f03e8a1e9e5041"
+}

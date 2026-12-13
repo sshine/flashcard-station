@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH claimed AS (\n               UPDATE device_logins\n               SET status = 'consumed', consumed_at = now()\n               WHERE secret_hash = $1 AND status = 'approved'\n                 AND approved_at > now() - make_interval(secs => $2::double precision)\n                 AND expires_at > now()\n               RETURNING approved_by\n           )\n           SELECT u.subject FROM claimed JOIN users u ON u.id = claimed.approved_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "subject"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a86b8df79a0e063e82c851c4615725961e728b576e51db6b1e467790b7b2ad3c"
+}

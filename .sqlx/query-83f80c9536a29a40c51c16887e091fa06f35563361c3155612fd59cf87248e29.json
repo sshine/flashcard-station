@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_logins SET expires_at = now() - interval '1 minute'\n             WHERE code_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83f80c9536a29a40c51c16887e091fa06f35563361c3155612fd59cf87248e29"
+}

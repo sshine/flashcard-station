@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_phrases SET expires_at = now() - interval '1 minute'\n             WHERE phrase_hash = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "771fe181f59df1e48818981045c17681666e2adf05073397459a343adbcd5a21"
+}

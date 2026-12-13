@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM agent_phrases\n           WHERE expires_at < now() - make_interval(secs => $1::double precision)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da2663bd6819c5210cea025fe00ed479fba16391357d3f0733fb13bcecdb550b"
+}

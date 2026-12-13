@@ -23,6 +23,7 @@ mod error;
 mod hints;
 mod ingest;
 mod jobs;
+mod logins;
 mod model;
 mod projects;
 mod script;
@@ -47,6 +48,12 @@ pub use ingest::{
 pub use jobs::{
     Job, active_job, cancel, cancel_requested, cancelled, claim, enqueue, enriched, failed,
     finished, indexed, job, jobs_for_project, project_owner, recent_jobs, recover, sliced,
+};
+pub use logins::{
+    AgentPhrase, DeviceLogin, DeviceState, PhraseLookup, active_agent_phrase, agent_phrase,
+    allow_rate, approve_device_login, consume_device_login, create_agent_phrase,
+    create_device_login, device_login_by_code, device_login_by_secret, pending_device_logins,
+    revoke_agent_phrases, sweep_agent_phrases, sweep_device_logins, sweep_rate_limits,
 };
 pub use model::{Card, Dump, IngestCounts, Project, Review, Sentence, Word, WordWithCard};
 pub use projects::{

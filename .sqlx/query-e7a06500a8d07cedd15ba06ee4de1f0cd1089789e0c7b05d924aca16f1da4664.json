@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM login_rate_limits\n           WHERE window_start < now() - interval '1 day'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "e7a06500a8d07cedd15ba06ee4de1f0cd1089789e0c7b05d924aca16f1da4664"
+}
