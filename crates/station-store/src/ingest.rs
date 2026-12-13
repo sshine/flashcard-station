@@ -107,6 +107,8 @@ pub async fn index_dump(
     counts.distinct_words = distinct.len() as u64;
 
     bind_occurrences(&mut tx, dump_id, project_id, &occurrences).await?;
+    let members: Vec<Uuid> = word_ids.values().copied().collect();
+    add_project_words(&mut tx, project_id, dump_id, &members).await?;
     tx.commit().await?;
     Ok(IndexedDump { dump_id, counts })
 }
@@ -185,6 +187,31 @@ async fn bind_occurrences(
             .push_bind(*word_id)
             .push_bind(*position);
     });
+    builder.build().execute(&mut *tx).await?;
+    Ok(())
+}
+
+/// Puts every word this dump brought into the project's membership, in one
+/// statement. A word the project already knows keeps the load that first
+/// brought it; a word a previous unload retired becomes active again, because
+/// this dump is a loaded occurrence of it.
+async fn add_project_words(
+    tx: &mut PgConnection,
+    project_id: Uuid,
+    dump_id: Uuid,
+    word_ids: &[Uuid],
+) -> Result<(), StoreError> {
+    if word_ids.is_empty() {
+        return Ok(());
+    }
+    let mut builder =
+        QueryBuilder::new("INSERT INTO project_words (project_id, word_id, first_dump_id) ");
+    builder.push_values(word_ids, |mut row, word_id| {
+        row.push_bind(project_id)
+            .push_bind(*word_id)
+            .push_bind(dump_id);
+    });
+    builder.push(" ON CONFLICT (project_id, word_id) DO UPDATE SET retired_at = NULL");
     builder.build().execute(&mut *tx).await?;
     Ok(())
 }

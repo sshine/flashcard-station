@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE ingest_jobs\n           SET status = 'running', phase = 'slicing', started_at = now(), updated_at = now()\n           WHERE id = (SELECT id FROM ingest_jobs\n                       WHERE status = 'queued'\n                       ORDER BY created_at\n                       LIMIT 1 FOR UPDATE SKIP LOCKED)\n           RETURNING id, project_id, (analysis_mode = 'dialogue') AS \"dialogue!\",\n                     status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at,\n                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,\n                     text",
+  "query": "SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS \"dialogue!\",\n                  j.status, j.phase, j.sentences, j.words, j.new_words,\n                  j.enriched, j.note, j.error, j.created_at,\n                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id,\n                  d.unloaded_at\n           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id\n           LEFT JOIN dumps d ON d.id = j.dump_id\n           WHERE j.project_id = $1 AND p.owner_id = $2 AND j.status IN ('queued', 'running')\n           ORDER BY j.created_at DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -198,18 +198,21 @@
       },
       {
         "ordinal": 18,
-        "name": "text",
-        "type_info": "Text",
+        "name": "unloaded_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "ingest_jobs",
-            "name": "text"
+            "table": "dumps",
+            "name": "unloaded_at"
           }
         }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
     },
     "nullable": [
       false,
@@ -230,8 +233,8 @@
       true,
       true,
       true,
-      false
+      true
     ]
   },
-  "hash": "f36cf8fc4acefe1b4e14210866699c4d1fea1e49bb1598eecd12dea2932f5de7"
+  "hash": "17e69e6b2b677859f5cbf2ea6251fd1544473f7173eb9b5d49310438e0778566"
 }

@@ -12,7 +12,7 @@ use crate::StoreError;
 use crate::model::{Sentence, Word};
 use sqlx::PgPool;
 
-/// How many distinct words a project has harvested.
+/// How many distinct words a project actively holds.
 pub async fn word_count(
     pool: &PgPool,
     owner_id: Uuid,
@@ -20,9 +20,9 @@ pub async fn word_count(
 ) -> Result<i64, StoreError> {
     crate::ensure_project(pool, owner_id, project_id).await?;
     let count = sqlx::query_scalar!(
-        r#"SELECT COUNT(DISTINCT o.word_id) AS "count!" FROM word_occurrences o
-           JOIN projects p ON p.id = o.project_id
-           WHERE o.project_id = $1 AND p.owner_id = $2"#,
+        r#"SELECT COUNT(*) AS "count!" FROM project_words pw
+           JOIN projects p ON p.id = pw.project_id
+           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL"#,
         project_id,
         owner_id
     )
@@ -31,7 +31,7 @@ pub async fn word_count(
     Ok(count)
 }
 
-/// How many sentence lines a project holds.
+/// How many sentence lines a project's loaded dumps hold.
 pub async fn sentence_count(
     pool: &PgPool,
     owner_id: Uuid,
@@ -42,7 +42,7 @@ pub async fn sentence_count(
         r#"SELECT COUNT(*) AS "count!" FROM sentences s
            JOIN dumps d ON d.id = s.dump_id
            JOIN projects p ON p.id = d.project_id
-           WHERE d.project_id = $1 AND p.owner_id = $2"#,
+           WHERE d.project_id = $1 AND p.owner_id = $2 AND d.unloaded_at IS NULL"#,
         project_id,
         owner_id
     )
@@ -65,11 +65,12 @@ pub async fn project_words(
     crate::ensure_project(pool, owner_id, project_id).await?;
     let words = sqlx::query_as!(
         Word,
-        r#"SELECT DISTINCT w.id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level
-           FROM word_occurrences o
-           JOIN words w ON w.id = o.word_id
-           JOIN projects p ON p.id = o.project_id
-           WHERE o.project_id = $1 AND p.owner_id = $2 AND w.pinyin IS NOT NULL
+        r#"SELECT w.id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level
+           FROM project_words pw
+           JOIN words w ON w.id = pw.word_id
+           JOIN projects p ON p.id = pw.project_id
+           WHERE pw.project_id = $1 AND p.owner_id = $2
+             AND pw.retired_at IS NULL AND w.pinyin IS NOT NULL
            ORDER BY w.hsk_level ASC NULLS LAST, w.hanzi ASC LIMIT $3"#,
         project_id,
         owner_id,
@@ -80,7 +81,7 @@ pub async fn project_words(
     Ok(words)
 }
 
-/// A project's sentences, the most recent dump first, lines in order.
+/// A project's sentences, the most recent loaded dump first, lines in order.
 pub async fn project_sentences(
     pool: &PgPool,
     owner_id: Uuid,
@@ -94,7 +95,7 @@ pub async fn project_sentences(
            FROM sentences s
            JOIN dumps d ON d.id = s.dump_id
            JOIN projects p ON p.id = d.project_id
-           WHERE d.project_id = $1 AND p.owner_id = $2
+           WHERE d.project_id = $1 AND p.owner_id = $2 AND d.unloaded_at IS NULL
            ORDER BY d.created_at DESC, s.position ASC LIMIT $3"#,
         project_id,
         owner_id,
@@ -125,11 +126,11 @@ pub async fn hsk_histogram(
     crate::ensure_project(pool, owner_id, project_id).await?;
     let buckets = sqlx::query_as!(
         HskBucket,
-        r#"SELECT w.hsk_level, COUNT(DISTINCT o.word_id) AS "words!"
-           FROM word_occurrences o
-           JOIN words w ON w.id = o.word_id
-           JOIN projects p ON p.id = o.project_id
-           WHERE o.project_id = $1 AND p.owner_id = $2
+        r#"SELECT w.hsk_level, COUNT(*) AS "words!"
+           FROM project_words pw
+           JOIN words w ON w.id = pw.word_id
+           JOIN projects p ON p.id = pw.project_id
+           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL
            GROUP BY w.hsk_level ORDER BY w.hsk_level ASC NULLS LAST"#,
         project_id,
         owner_id

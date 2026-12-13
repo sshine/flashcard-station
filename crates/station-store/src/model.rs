@@ -22,6 +22,9 @@ pub struct Dump {
     pub id: Uuid,
     pub project_id: Uuid,
     pub created_at: DateTime<Utc>,
+    /// When the load was taken out of its project. Its words and sentences
+    /// stay; its memberships are what retire.
+    pub unloaded_at: Option<DateTime<Utc>>,
     // The pasted content itself is not serialized to API responses by default:
     // a movie's subtitles are megabytes, and no screen wants them whole.
     #[serde(skip)]
@@ -49,11 +52,13 @@ pub struct Word {
     pub hsk_level: Option<i16>,
 }
 
-/// A word's card in a project, with the FSRS memory state attached.
+/// A word's card in a person's memory, with the FSRS memory state attached.
+/// `project_id` is only the origin: the project that first made the card.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Card {
     pub id: Uuid,
-    pub project_id: Uuid,
+    pub user_id: Uuid,
+    pub project_id: Option<Uuid>,
     pub word_id: Uuid,
     pub stability: f64,
     pub difficulty: f64,

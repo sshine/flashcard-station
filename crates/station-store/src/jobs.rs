@@ -30,6 +30,9 @@ pub struct Job {
     pub enriched_at: Option<chrono::DateTime<chrono::Utc>>,
     pub finished_at: Option<chrono::DateTime<chrono::Utc>>,
     pub dump_id: Option<Uuid>,
+    /// When the load this job made was unloaded, if it was. The loads lists
+    /// mark those rows and offer the restore.
+    pub unloaded_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 /// Queues a paste and hands back the job to watch. The project must belong to
@@ -52,7 +55,8 @@ pub async fn enqueue(
            RETURNING id, project_id, (analysis_mode = 'dialogue') AS "dialogue!",
                      status, phase, sentences, words, new_words,
                      enriched, note, error, created_at,
-                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id"#,
+                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,
+                     NULL::timestamptz AS unloaded_at"#,
         project_id,
         owner_id,
         text,
@@ -78,6 +82,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                      status, phase, sentences, words, new_words,
                      enriched, note, error, created_at,
                      started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,
+                     (SELECT unloaded_at FROM dumps WHERE id = ingest_jobs.dump_id) AS unloaded_at,
                      text"#
     )
     .fetch_optional(pool)
@@ -103,6 +108,7 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
                 enriched_at: row.enriched_at,
                 finished_at: row.finished_at,
                 dump_id: row.dump_id,
+                unloaded_at: row.unloaded_at,
             },
             row.text,
         )
@@ -117,8 +123,10 @@ pub async fn job(pool: &PgPool, owner_id: Uuid, id: Uuid) -> Result<Option<Job>,
         r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
                   j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
-                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id,
+                  d.unloaded_at
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           LEFT JOIN dumps d ON d.id = j.dump_id
            WHERE j.id = $1 AND p.owner_id = $2"#,
         id,
         owner_id
@@ -150,8 +158,10 @@ pub async fn active_job(
         r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
                   j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
-                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id,
+                  d.unloaded_at
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           LEFT JOIN dumps d ON d.id = j.dump_id
            WHERE j.project_id = $1 AND p.owner_id = $2 AND j.status IN ('queued', 'running')
            ORDER BY j.created_at DESC LIMIT 1"#,
         project_id,
@@ -176,8 +186,10 @@ pub async fn jobs_for_project(
         r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
                   j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
-                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id,
+                  d.unloaded_at
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           LEFT JOIN dumps d ON d.id = j.dump_id
            WHERE j.project_id = $1 AND p.owner_id = $2
            ORDER BY j.created_at DESC LIMIT $3"#,
         project_id,
@@ -334,8 +346,10 @@ pub async fn recent_jobs(
         r#"SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS "dialogue!",
                   j.status, j.phase, j.sentences, j.words, j.new_words,
                   j.enriched, j.note, j.error, j.created_at,
-                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id,
+                  d.unloaded_at
            FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           LEFT JOIN dumps d ON d.id = j.dump_id
            WHERE p.owner_id = $2
            ORDER BY j.created_at DESC LIMIT $1"#,
         limit,

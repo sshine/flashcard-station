@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM sentences s\n           JOIN dumps d ON d.id = s.dump_id\n           JOIN projects p ON p.id = d.project_id\n           WHERE d.project_id = $1 AND p.owner_id = $2 AND d.unloaded_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "acbdc6a93330563dfa8d5cf1eac0d91fb136bfe6100d9f43db1d06cf561e3fbb"
+}

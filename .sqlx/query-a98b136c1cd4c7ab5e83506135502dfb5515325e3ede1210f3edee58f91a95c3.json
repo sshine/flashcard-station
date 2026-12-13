@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH retired AS (\n               UPDATE project_words pw\n               SET retired_at = now()\n               WHERE pw.project_id = $1 AND pw.retired_at IS NULL\n                 AND EXISTS (SELECT 1 FROM word_occurrences o\n                             WHERE o.dump_id = $2 AND o.word_id = pw.word_id)\n                 AND NOT EXISTS (\n                     SELECT 1 FROM word_occurrences o\n                     JOIN dumps d ON d.id = o.dump_id\n                     WHERE o.project_id = pw.project_id\n                       AND o.word_id = pw.word_id\n                       AND o.dump_id <> $2\n                       AND d.unloaded_at IS NULL)\n               RETURNING pw.word_id\n           )\n           SELECT (SELECT COUNT(*) FROM retired) AS \"words!\",\n                  (SELECT COUNT(*) FROM cards c\n                   JOIN retired r ON r.word_id = c.word_id\n                   WHERE c.user_id = $3) AS \"cards!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "words!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "cards!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a98b136c1cd4c7ab5e83506135502dfb5515325e3ede1210f3edee58f91a95c3"
+}

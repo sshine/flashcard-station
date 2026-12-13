@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d::date AS \"date!\", COALESCE(r.n, 0) AS \"reviews!\"\n           FROM generate_series(\n                    date_trunc('day', $1::timestamptz) - interval '83 days',\n                    date_trunc('day', $1::timestamptz),\n                    interval '1 day') AS d\n           LEFT JOIN (\n                SELECT date_trunc('day', r.reviewed_at) AS day, COUNT(*) AS n\n                FROM reviews r\n                JOIN projects p ON p.id = r.project_id\n                WHERE p.owner_id = $2\n                GROUP BY 1) r ON r.day = d\n           ORDER BY d",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "date!",
+        "type_info": "Date",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "reviews!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6d36d6e3d388ba7ee68cf3d69c1e04d375d67f4e276df37a3b8fdb4a7eef8c1c"
+}

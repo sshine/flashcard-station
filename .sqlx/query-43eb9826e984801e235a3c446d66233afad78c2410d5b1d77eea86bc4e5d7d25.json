@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT COUNT(DISTINCT o.word_id) AS \"count!\" FROM word_occurrences o\n           JOIN projects p ON p.id = o.project_id\n           WHERE o.project_id = $1 AND p.owner_id = $2",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM sentences WHERE dump_id = $1",
   "describe": {
     "columns": [
       {
@@ -12,7 +12,6 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid"
       ]
     },
@@ -20,5 +19,5 @@
       null
     ]
   },
-  "hash": "0cc7ca8bf6f3f0eb11207cf20aa0775e5a476c28ea2db5bbe7bf9895655f95ec"
+  "hash": "43eb9826e984801e235a3c446d66233afad78c2410d5b1d77eea86bc4e5d7d25"
 }

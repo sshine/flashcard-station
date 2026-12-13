@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE cards SET stability = $3, difficulty = $4, due = $5, last_review = $6\n                 WHERE project_id = $1 AND word_id = $2",
+  "query": "UPDATE cards SET stability = $3, difficulty = $4, due = $5, last_review = $6\n                 WHERE user_id = $1 AND word_id = $2",
   "describe": {
     "columns": [],
     "parameters": {
@@ -15,5 +15,5 @@
     },
     "nullable": []
   },
-  "hash": "13af1609c422255c2efabbc7b690f7930eff773807b5d009f61af89e525a8609"
+  "hash": "b0f4c9c241bb8181513c03c1ba40e9474ac2028d033c32b75e98d1fcb0d72aa8"
 }

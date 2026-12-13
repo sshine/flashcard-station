@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  count(*) AS \"occurrences!\"\n           FROM word_occurrences o\n           JOIN words w ON w.id = o.word_id\n           JOIN projects p ON p.id = o.project_id\n           WHERE o.project_id = $1 AND p.owner_id = $2\n           GROUP BY w.id\n           ORDER BY w.hsk_level ASC NULLS LAST, w.hanzi ASC",
+  "query": "SELECT w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  count(o.sentence_id) AS \"occurrences!\"\n           FROM project_words pw\n           JOIN words w ON w.id = pw.word_id\n           JOIN projects p ON p.id = pw.project_id\n           LEFT JOIN word_occurrences o\n                  ON o.project_id = pw.project_id AND o.word_id = pw.word_id\n                 AND o.dump_id IN (SELECT id FROM dumps WHERE unloaded_at IS NULL)\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL\n           GROUP BY w.id\n           ORDER BY w.hsk_level ASC NULLS LAST, w.hanzi ASC",
   "describe": {
     "columns": [
       {
@@ -80,5 +80,5 @@
       null
     ]
   },
-  "hash": "dc6ab451309c3d7828b0a913ef41abfbb30e50819958bf2024922a75ff2db9b2"
+  "hash": "95183d1fbaad0e63ca8acef257e02635e9a037ceb0f7dd39c5c3228c794e8d1a"
 }

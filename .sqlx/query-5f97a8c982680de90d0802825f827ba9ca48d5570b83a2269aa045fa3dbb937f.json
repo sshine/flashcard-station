@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.dump_id, s.position, s.text\n           FROM sentences s\n           JOIN dumps d ON d.id = s.dump_id\n           JOIN projects p ON p.id = d.project_id\n           WHERE d.project_id = $1 AND p.owner_id = $2\n           ORDER BY d.created_at DESC, s.position ASC LIMIT $3",
+  "query": "SELECT s.id, s.dump_id, s.position, s.text\n           FROM sentences s\n           JOIN dumps d ON d.id = s.dump_id\n           JOIN projects p ON p.id = d.project_id\n           WHERE d.project_id = $1 AND p.owner_id = $2 AND d.unloaded_at IS NULL\n           ORDER BY d.created_at DESC, s.position ASC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -62,5 +62,5 @@
       false
     ]
   },
-  "hash": "bb3590d183c8b1ae6c96d724d2d7e3d83f0dc5b41993edd8af70dd7fbc26f008"
+  "hash": "5f97a8c982680de90d0802825f827ba9ca48d5570b83a2269aa045fa3dbb937f"
 }

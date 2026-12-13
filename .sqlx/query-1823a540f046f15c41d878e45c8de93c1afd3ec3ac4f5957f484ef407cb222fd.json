@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT w.id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level\n           FROM word_occurrences o\n           JOIN words w ON w.id = o.word_id\n           JOIN projects p ON p.id = o.project_id\n           WHERE o.project_id = $1 AND p.owner_id = $2 AND w.pinyin IS NOT NULL\n           ORDER BY w.hsk_level ASC NULLS LAST, w.hanzi ASC LIMIT $3",
+  "query": "SELECT w.id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level\n           FROM project_words pw\n           JOIN words w ON w.id = pw.word_id\n           JOIN projects p ON p.id = pw.project_id\n           WHERE pw.project_id = $1 AND p.owner_id = $2\n             AND pw.retired_at IS NULL AND w.pinyin IS NOT NULL\n           ORDER BY w.hsk_level ASC NULLS LAST, w.hanzi ASC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -86,5 +86,5 @@
       true
     ]
   },
-  "hash": "7892a4901b0004052a7da0652d7065db0c697a7a1b83a2f45bdf439fc90d0dbd"
+  "hash": "1823a540f046f15c41d878e45c8de93c1afd3ec3ac4f5957f484ef407cb222fd"
 }

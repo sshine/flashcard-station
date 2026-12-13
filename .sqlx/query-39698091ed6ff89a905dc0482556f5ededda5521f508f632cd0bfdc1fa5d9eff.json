@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, project_id, word_id, stability, difficulty, due, last_review\n         FROM cards WHERE project_id = $1 AND word_id = $2 FOR UPDATE",
+  "query": "SELECT id, user_id, project_id, word_id, stability, difficulty, due, last_review\n         FROM cards WHERE user_id = $1 AND word_id = $2 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "project_id",
         "type_info": "Uuid",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "word_id",
         "type_info": "Uuid",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "stability",
         "type_info": "Float8",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "difficulty",
         "type_info": "Float8",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "due",
         "type_info": "Timestamptz",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "last_review",
         "type_info": "Timestamptz",
         "origin": {
@@ -90,6 +101,7 @@
     "nullable": [
       false,
       false,
+      true,
       false,
       false,
       false,
@@ -97,5 +109,5 @@
       true
     ]
   },
-  "hash": "cb924be4920fb166f1301bcd262ceb773812bccc4d8baf00b7da502e2addb7f9"
+  "hash": "39698091ed6ff89a905dc0482556f5ededda5521f508f632cd0bfdc1fa5d9eff"
 }

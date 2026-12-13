@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT d.id AS dump_id, d.project_id, p.name AS \"project_name!\", d.created_at\n           FROM dumps d JOIN projects p ON p.id = d.project_id\n           WHERE d.id = $1 AND p.owner_id = $2",
+  "query": "SELECT d.id, d.project_id, d.unloaded_at\n           FROM dumps d JOIN projects p ON p.id = d.project_id\n           WHERE d.id = $1 AND p.owner_id = $2\n           FOR UPDATE OF d",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "dump_id",
+        "name": "id",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -27,23 +27,12 @@
       },
       {
         "ordinal": 2,
-        "name": "project_name!",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "projects",
-            "name": "name"
-          }
-        }
-      },
-      {
-        "ordinal": 3,
-        "name": "created_at",
+        "name": "unloaded_at",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "dumps",
-            "name": "created_at"
+            "name": "unloaded_at"
           }
         }
       }
@@ -57,9 +46,8 @@
     "nullable": [
       false,
       false,
-      false,
-      false
+      true
     ]
   },
-  "hash": "7eadf7be6896e99e95056b21dd045a1eb710d905e21a7fb119f9f13b8723ab26"
+  "hash": "9daf98880fe99f4f107e31cf094f22db511265aca882b5e3d93ad769d1b57436"
 }

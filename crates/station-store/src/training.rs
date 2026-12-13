@@ -1,6 +1,12 @@
 //! The training queue: what is due, what is new, and what one self-assessment
 //! does to a card.
 //!
+//! A project's queue is its active memberships (`project_words`) joined to the
+//! owner's cards: the card is the person's memory of the word, so a word
+//! trained in one project is due, or known, in every other project that holds
+//! it. Retiring a membership — an unload — takes the word out of this queue
+//! without touching the memory.
+//!
 //! The FSRS math itself lives in station-srs; this is only the transaction
 //! that reads a card's state, steps the scheduler, and writes it back with the
 //! review logged — so a review either lands whole or not at all.
@@ -45,10 +51,12 @@ pub async fn due_cards(
                   c.id AS card_id, c.stability, c.difficulty,
                   0.0::float8 AS "hint_confidence!",
                   (SELECT COUNT(*) FROM reviews r WHERE r.card_id = c.id) AS "real_reviews!"
-           FROM cards c
-           JOIN words w ON w.id = c.word_id
-           JOIN projects p ON p.id = c.project_id
-           WHERE c.project_id = $1 AND p.owner_id = $2 AND c.due <= $3
+           FROM project_words pw
+           JOIN projects p ON p.id = pw.project_id
+           JOIN words w ON w.id = pw.word_id
+           JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id
+           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL
+             AND c.due <= $3
            ORDER BY c.due ASC LIMIT $4"#,
         project_id,
         owner_id,
@@ -84,11 +92,12 @@ pub fn hint_weight(confidence: f64, real_reviews: i64) -> f64 {
     confidence * (1.0 - reviews / HINT_DECAY_REVIEWS).max(0.0)
 }
 
-/// Words this project has harvested that have no card yet: the new pile.
+/// Words this project holds that the owner has no card for yet: the new pile.
 ///
 /// A word only becomes a card when a training session first shows it, which
 /// is what "queueing" means here — indexing a movie does not immediately
-/// flood the deck with its whole vocabulary.
+/// flood the deck with its whole vocabulary. A word trained in another project
+/// already has its card, so it is never new here.
 ///
 /// Dialogue hints reorder the pile: a word the learner's own conversation
 /// showed difficulty around comes first, weighted by the model's confidence
@@ -112,16 +121,13 @@ pub async fn new_words(
                   COALESCE((SELECT MAX(h.confidence) FROM word_hints h
                             WHERE h.project_id = p.id AND h.word_id = w.id),
                            0.0)::float8 AS "hint_confidence!",
-                  (SELECT COUNT(*) FROM reviews r
-                   JOIN cards c ON c.id = r.card_id
-                   WHERE c.project_id = p.id AND c.word_id = w.id) AS "real_reviews!"
-           FROM words w
-           JOIN projects p ON p.id = $1 AND p.owner_id = $2
-           WHERE w.owner_id = p.owner_id
-             AND EXISTS (SELECT 1 FROM word_occurrences o
-                         WHERE o.project_id = p.id AND o.word_id = w.id)
+                  0::bigint AS "real_reviews!"
+           FROM project_words pw
+           JOIN projects p ON p.id = pw.project_id
+           JOIN words w ON w.id = pw.word_id
+           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM cards c
-                              WHERE c.project_id = p.id AND c.word_id = w.id)
+                             WHERE c.user_id = p.owner_id AND c.word_id = pw.word_id)
            ORDER BY w.created_at ASC"#,
         project_id,
         owner_id
@@ -145,11 +151,14 @@ fn order_new_words(words: &mut [WordWithCard]) {
     });
 }
 
-/// Applies one self-assessment to a word's card in a project.
+/// Applies one self-assessment to a word's card, attributed to a project.
 ///
-/// The first review a word gets creates its card, from the scheduler's
-/// first-rating state; every later one steps the memory by the days actually
-/// elapsed. Both branches write the card and log the review in one commit.
+/// The review is only accepted for a word the project actively holds: a
+/// retired membership is not trainable, and another owner's word is not this
+/// project's word. The card itself is the owner's memory, keyed by owner and
+/// word, so the first review in any project creates it and every later one
+/// steps the same memory — from whichever project asks. Both branches write
+/// the card and log the review, with the project, in one commit.
 pub async fn review_word(
     pool: &PgPool,
     owner_id: Uuid,
@@ -160,25 +169,31 @@ pub async fn review_word(
     scheduler: &Scheduler,
 ) -> Result<ReviewOutcome, StoreError> {
     crate::ensure_project(pool, owner_id, project_id).await?;
-    // A word from another owner's dictionary is not a word of this project,
-    // even if a stale card somehow named it: refuse before the card write.
-    let word_owned = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM words WHERE id = $1 AND owner_id = $2)
-           AS "exists!""#,
-        word_id,
-        owner_id
+    // A word the project does not actively hold — retired by an unload, or
+    // another owner's word behind a stale id — is not trainable here: refuse
+    // before the card write.
+    let member = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM project_words pw
+               JOIN projects p ON p.id = pw.project_id
+               WHERE pw.project_id = $1 AND p.owner_id = $2
+                 AND pw.word_id = $3 AND pw.retired_at IS NULL
+           ) AS "exists!""#,
+        project_id,
+        owner_id,
+        word_id
     )
     .fetch_one(pool)
     .await?;
-    if !word_owned {
+    if !member {
         return Err(StoreError::NoWord(word_id));
     }
     let mut tx = pool.begin().await?;
     let card = sqlx::query_as!(
         Card,
-        "SELECT id, project_id, word_id, stability, difficulty, due, last_review
-         FROM cards WHERE project_id = $1 AND word_id = $2 FOR UPDATE",
-        project_id,
+        "SELECT id, user_id, project_id, word_id, stability, difficulty, due, last_review
+         FROM cards WHERE user_id = $1 AND word_id = $2 FOR UPDATE",
+        owner_id,
         word_id
     )
     .fetch_optional(&mut *tx)
@@ -212,8 +227,8 @@ pub async fn review_word(
             };
             sqlx::query!(
                 "UPDATE cards SET stability = $3, difficulty = $4, due = $5, last_review = $6
-                 WHERE project_id = $1 AND word_id = $2",
-                project_id,
+                 WHERE user_id = $1 AND word_id = $2",
+                owner_id,
                 word_id,
                 outcome.stability,
                 outcome.difficulty,
@@ -234,8 +249,10 @@ pub async fn review_word(
                 was_new: true,
             };
             let card_id = sqlx::query_scalar!(
-                "INSERT INTO cards (project_id, word_id, stability, difficulty, due, last_review)
-                 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+                r#"INSERT INTO cards
+                       (user_id, project_id, word_id, stability, difficulty, due, last_review)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id"#,
+                owner_id,
                 project_id,
                 word_id,
                 outcome.stability,
@@ -300,16 +317,23 @@ pub async fn stats(
     let stats = sqlx::query_as!(
         TrainingStats,
         r#"SELECT
-             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o
-              JOIN projects p ON p.id = o.project_id
-              WHERE o.project_id = $1 AND p.owner_id = $2) AS "words!",
-             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
-              WHERE c.project_id = $1 AND p.owner_id = $2) AS "cards!",
-             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
-              WHERE c.project_id = $1 AND p.owner_id = $2 AND c.due <= $3) AS "due!",
-             (SELECT COUNT(*) FROM reviews r JOIN cards c ON c.id = r.card_id
-              JOIN projects p ON p.id = c.project_id
-              WHERE c.project_id = $1 AND p.owner_id = $2) AS "reviews!""#,
+             (SELECT COUNT(*) FROM project_words pw
+              JOIN projects p ON p.id = pw.project_id
+              WHERE pw.project_id = $1 AND p.owner_id = $2
+                AND pw.retired_at IS NULL) AS "words!",
+             (SELECT COUNT(*) FROM project_words pw
+              JOIN projects p ON p.id = pw.project_id
+              JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id
+              WHERE pw.project_id = $1 AND p.owner_id = $2
+                AND pw.retired_at IS NULL) AS "cards!",
+             (SELECT COUNT(*) FROM project_words pw
+              JOIN projects p ON p.id = pw.project_id
+              JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id
+              WHERE pw.project_id = $1 AND p.owner_id = $2
+                AND pw.retired_at IS NULL AND c.due <= $3) AS "due!",
+             (SELECT COUNT(*) FROM reviews r
+              JOIN projects p ON p.id = r.project_id
+              WHERE r.project_id = $1 AND p.owner_id = $2) AS "reviews!""#,
         project_id,
         owner_id,
         now

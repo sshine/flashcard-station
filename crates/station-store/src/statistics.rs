@@ -55,19 +55,19 @@ pub async fn statistics(
     let totals = sqlx::query_as!(
         Totals,
         r#"SELECT
-             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o
-              JOIN projects p ON p.id = o.project_id
-              WHERE p.owner_id = $2) AS "words!",
-             (SELECT COUNT(DISTINCT c.word_id) FROM cards c
-              JOIN projects p ON p.id = c.project_id
-              WHERE p.owner_id = $2) AS "trained!",
-             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
-              WHERE p.owner_id = $2) AS "cards!",
-             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
-              WHERE p.owner_id = $2 AND c.due <= $1) AS "due!",
+             (SELECT COUNT(DISTINCT pw.word_id) FROM project_words pw
+              JOIN projects p ON p.id = pw.project_id
+              WHERE p.owner_id = $2 AND pw.retired_at IS NULL) AS "words!",
+             (SELECT COUNT(*) FROM cards c WHERE c.user_id = $2) AS "trained!",
+             (SELECT COUNT(*) FROM cards c WHERE c.user_id = $2) AS "cards!",
+             (SELECT COUNT(*) FROM cards c
+              WHERE c.user_id = $2 AND c.due <= $1
+                AND EXISTS (SELECT 1 FROM project_words pw
+                            JOIN projects p ON p.id = pw.project_id
+                            WHERE p.owner_id = $2 AND pw.word_id = c.word_id
+                              AND pw.retired_at IS NULL)) AS "due!",
              (SELECT COUNT(*) FROM reviews r
-              JOIN cards c ON c.id = r.card_id
-              JOIN projects p ON p.id = c.project_id
+              JOIN projects p ON p.id = r.project_id
               WHERE p.owner_id = $2) AS "reviews!""#,
         now,
         owner_id
@@ -78,14 +78,15 @@ pub async fn statistics(
     let projects = sqlx::query_as!(
         ProjectStats,
         r#"SELECT p.id AS project_id, p.name,
-             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o
-              WHERE o.project_id = p.id) AS "words!",
-             (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS "trained!",
-             (SELECT COUNT(*) FROM (
-                SELECT DISTINCT o.word_id FROM word_occurrences o
-                WHERE o.project_id = p.id) w
-              WHERE NOT EXISTS (SELECT 1 FROM cards c
-                                WHERE c.project_id = p.id AND c.word_id = w.word_id)
+             (SELECT COUNT(*) FROM project_words pw
+              WHERE pw.project_id = p.id AND pw.retired_at IS NULL) AS "words!",
+             (SELECT COUNT(*) FROM project_words pw
+              JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id
+              WHERE pw.project_id = p.id AND pw.retired_at IS NULL) AS "trained!",
+             (SELECT COUNT(*) FROM project_words pw
+              WHERE pw.project_id = p.id AND pw.retired_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM cards c
+                                WHERE c.user_id = p.owner_id AND c.word_id = pw.word_id)
              ) AS "unencountered!"
            FROM projects p WHERE p.owner_id = $1 ORDER BY p.name"#,
         owner_id
@@ -104,8 +105,7 @@ pub async fn statistics(
            LEFT JOIN (
                 SELECT date_trunc('day', r.reviewed_at) AS day, COUNT(*) AS n
                 FROM reviews r
-                JOIN cards c ON c.id = r.card_id
-                JOIN projects p ON p.id = c.project_id
+                JOIN projects p ON p.id = r.project_id
                 WHERE p.owner_id = $2
                 GROUP BY 1) r ON r.day = d
            ORDER BY d"#,

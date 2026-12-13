@@ -2,9 +2,12 @@
 //!
 //! One place for the vocabulary archive's shape, so the phases that write it
 //! (pipeline) and the screens that read it (server) agree by construction: a
-//! user owns projects and dictionary entries, a project owns dumps, a dump
-//! owns sentences, and a word's occurrences trace it back to the sentence and
-//! dump it came from. Cards carry the FSRS memory state, reviews log history.
+//! user owns projects, dictionary entries and card memory, a project owns
+//! dumps, a dump owns sentences, and a word's occurrences trace it back to the
+//! sentence and dump it came from. `project_words` is the membership that says
+//! which words a project actively holds; a card is the person's memory of a
+//! word, shared by every project that holds it. Reviews log history and the
+//! project that performed each one.
 //!
 //! Ownership is enforced here, not in the handlers: every query that reads or
 //! writes an owned row filters on `projects.owner_id` or `words.owner_id`. An
@@ -29,7 +32,10 @@ mod tutor;
 mod users;
 
 pub use cache::{CachedWord, cache_word, cached_word};
-pub use dictionary::{DictionaryWord, Load, load, words_of_dump, words_of_project};
+pub use dictionary::{
+    DictionaryWord, Load, LoadChange, load, restore_dump, unload_dump, words_of_dump,
+    words_of_project,
+};
 pub use error::StoreError;
 pub use hints::{
     HintTarget, WordHint, WordHintDraft, dump_hint_targets, insert_hints, project_hints,
@@ -44,8 +50,8 @@ pub use jobs::{
 };
 pub use model::{Card, Dump, IngestCounts, Project, Review, Sentence, Word, WordWithCard};
 pub use projects::{
-    DEFAULT_PROJECT_NAME, create_project, delete_project, ensure_project, list_projects,
-    project_by_id, project_by_name, rename_project,
+    DEFAULT_PROJECT_NAME, ProjectSummary, create_project, delete_project, ensure_project,
+    list_project_summaries, list_projects, project_by_id, project_by_name, rename_project,
 };
 pub use script::lookup_key;
 pub use statistics::{Day, ProjectStats, Statistics, Streak, Totals, statistics};

@@ -23,6 +23,9 @@ pub enum StoreError {
     #[error("no job {0}")]
     NoJob(uuid::Uuid),
 
+    #[error("no load {0}")]
+    NoDump(uuid::Uuid),
+
     #[error("no card for word {0}")]
     NoCard(uuid::Uuid),
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  c.id AS card_id, c.stability, c.difficulty,\n                  0.0::float8 AS \"hint_confidence!\",\n                  (SELECT COUNT(*) FROM reviews r WHERE r.card_id = c.id) AS \"real_reviews!\"\n           FROM cards c\n           JOIN words w ON w.id = c.word_id\n           JOIN projects p ON p.id = c.project_id\n           WHERE c.project_id = $1 AND p.owner_id = $2 AND c.due <= $3\n           ORDER BY c.due ASC LIMIT $4",
+  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  c.id AS card_id, c.stability, c.difficulty,\n                  0.0::float8 AS \"hint_confidence!\",\n                  (SELECT COUNT(*) FROM reviews r WHERE r.card_id = c.id) AS \"real_reviews!\"\n           FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           JOIN words w ON w.id = pw.word_id\n           JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL\n             AND c.due <= $3\n           ORDER BY c.due ASC LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -137,5 +137,5 @@
       null
     ]
   },
-  "hash": "548bebcae338a26d86bf50a0f999a576b4cfda604b986bb81a4ffd753d5a3c85"
+  "hash": "2e8fa6ae2370f65bb02a1d2b574ba0df56d7be325e57e6ad65b3341863a4e9ca"
 }

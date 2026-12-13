@@ -1,6 +1,7 @@
 //! Project CRUD, per owner. Every query here filters on the owner, so a
 //! project id from another account looks like an id that does not exist.
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::{StoreError, model::Project};
@@ -49,6 +50,41 @@ pub async fn list_projects(pool: &PgPool, owner_id: Uuid) -> Result<Vec<Project>
     let projects = sqlx::query_as!(
         Project,
         r#"SELECT p.id, p.owner_id, p.name, p.created_at
+           FROM projects p
+           LEFT JOIN dumps d ON d.project_id = p.id
+           WHERE p.owner_id = $1
+           GROUP BY p.id
+           ORDER BY MAX(d.created_at) DESC NULLS LAST, p.created_at ASC"#,
+        owner_id
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(projects)
+}
+
+/// A project as the picker lists it: the row, and how many words it actively
+/// holds. The count is the project's own membership, so an unloaded load is
+/// not in it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ProjectSummary {
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    pub words: i64,
+}
+
+/// One owner's projects, each with its active word count, in the same order
+/// [`list_projects`] uses: most recently fed first.
+pub async fn list_project_summaries(
+    pool: &PgPool,
+    owner_id: Uuid,
+) -> Result<Vec<ProjectSummary>, StoreError> {
+    let projects = sqlx::query_as!(
+        ProjectSummary,
+        r#"SELECT p.id, p.owner_id, p.name, p.created_at,
+                  (SELECT COUNT(*) FROM project_words pw
+                   WHERE pw.project_id = p.id AND pw.retired_at IS NULL) AS "words!"
            FROM projects p
            LEFT JOIN dumps d ON d.project_id = p.id
            WHERE p.owner_id = $1

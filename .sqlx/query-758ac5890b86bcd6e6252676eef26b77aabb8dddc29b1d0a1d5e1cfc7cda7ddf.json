@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id AS project_id, p.name,\n             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o\n              WHERE o.project_id = p.id) AS \"words!\",\n             (SELECT COUNT(*) FROM cards c WHERE c.project_id = p.id) AS \"trained!\",\n             (SELECT COUNT(*) FROM (\n                SELECT DISTINCT o.word_id FROM word_occurrences o\n                WHERE o.project_id = p.id) w\n              WHERE NOT EXISTS (SELECT 1 FROM cards c\n                                WHERE c.project_id = p.id AND c.word_id = w.word_id)\n             ) AS \"unencountered!\"\n           FROM projects p WHERE p.owner_id = $1 ORDER BY p.name",
+  "query": "SELECT p.id AS project_id, p.name,\n             (SELECT COUNT(*) FROM project_words pw\n              WHERE pw.project_id = p.id AND pw.retired_at IS NULL) AS \"words!\",\n             (SELECT COUNT(*) FROM project_words pw\n              JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id\n              WHERE pw.project_id = p.id AND pw.retired_at IS NULL) AS \"trained!\",\n             (SELECT COUNT(*) FROM project_words pw\n              WHERE pw.project_id = p.id AND pw.retired_at IS NULL\n                AND NOT EXISTS (SELECT 1 FROM cards c\n                                WHERE c.user_id = p.owner_id AND c.word_id = pw.word_id)\n             ) AS \"unencountered!\"\n           FROM projects p WHERE p.owner_id = $1 ORDER BY p.name",
   "describe": {
     "columns": [
       {
@@ -57,5 +57,5 @@
       null
     ]
   },
-  "hash": "eb28773dd4ef290aa378cabf50c118d6e0469e4dece7f4f3d11c9819feabff7b"
+  "hash": "758ac5890b86bcd6e6252676eef26b77aabb8dddc29b1d0a1d5e1cfc7cda7ddf"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT j.id, j.project_id, (j.analysis_mode = 'dialogue') AS \"dialogue!\",\n                  j.status, j.phase, j.sentences, j.words, j.new_words,\n                  j.enriched, j.note, j.error, j.created_at,\n                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id\n           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id\n           WHERE j.id = $1 AND p.owner_id = $2",
+  "query": "INSERT INTO ingest_jobs (project_id, text, analysis_mode)\n           SELECT p.id, $3, CASE WHEN $4::boolean THEN 'dialogue' ELSE 'text' END\n           FROM projects p WHERE p.id = $1 AND p.owner_id = $2\n           RETURNING id, project_id, (analysis_mode = 'dialogue') AS \"dialogue!\",\n                     status, phase, sentences, words, new_words,\n                     enriched, note, error, created_at,\n                     started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id,\n                     NULL::timestamptz AS unloaded_at",
   "describe": {
     "columns": [
       {
@@ -195,12 +195,20 @@
             "name": "dump_id"
           }
         }
+      },
+      {
+        "ordinal": 18,
+        "name": "unloaded_at",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -221,8 +229,9 @@
       true,
       true,
       true,
-      true
+      true,
+      null
     ]
   },
-  "hash": "c26833edc2ad97ab4beb82794714b6ae797e4af2c77ddbda7a0a720e9db01da8"
+  "hash": "1de15327dad2799750ae6c3abee5de4aeeb07741a0d3842a88279bb85f3ac85e"
 }

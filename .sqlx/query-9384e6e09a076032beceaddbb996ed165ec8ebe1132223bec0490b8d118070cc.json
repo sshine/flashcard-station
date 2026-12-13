@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT COUNT(*) AS \"count!\" FROM sentences s\n           JOIN dumps d ON d.id = s.dump_id\n           JOIN projects p ON p.id = d.project_id\n           WHERE d.project_id = $1 AND p.owner_id = $2",
+  "query": "SELECT COUNT(*) AS \"count!\" FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -20,5 +20,5 @@
       null
     ]
   },
-  "hash": "6eaf194adfd767abb5570e0f2886ebcee6d40fb6a3bd5463c00da817f2e552bd"
+  "hash": "9384e6e09a076032beceaddbb996ed165ec8ebe1132223bec0490b8d118070cc"
 }
