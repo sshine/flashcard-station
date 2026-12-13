@@ -160,6 +160,19 @@ sqlx-check:
 ci: fmt-check lint test sqlx-check doc build lock-check
     @echo "All CI checks passed!"
 
+# --- research -----------------------------------------------------------------
+
+# Compare deck orderings over a synthetic learner (docs/srs-comparison.md).
+# A research fixture, not a gate: no database, no network and no crate, so it
+# stays out of `just ci`. Pass flags through: `just research -- --seed 7`.
+research *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=$(mktemp -d)
+    trap 'rm -rf "$out"' EXIT
+    rustc --edition 2021 -O research/harness/ordering.rs -o "$out/ordering"
+    "$out/ordering" simulate {{ args }}
+
 # --- local database -----------------------------------------------------------
 
 # A recipe rather than a devshell startup hook: a hook would start a server on
