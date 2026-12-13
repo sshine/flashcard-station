@@ -57,6 +57,9 @@ pub struct ReviewOutcome {
 pub struct Job {
     pub id: String,
     pub project_id: String,
+    /// True when the paste was marked as a conversation the learner took
+    /// part in, which opts it into dialogue analysis.
+    pub dialogue: bool,
     /// queued | running | done | failed | cancelled
     pub status: String,
     /// queued | slicing | indexed | enriching | done

@@ -24,6 +24,10 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     let (projects, set_projects) = signal(Vec::<Project>::new());
     let (selected, set_selected) = signal(String::new());
     let (text, set_text) = signal(String::new());
+    // The opt-in dialogue flag: only a conversation the learner took part in
+    // is analysed for difficulty signals. Reset after each paste, so the
+    // next one is opt-in again.
+    let (dialogue, set_dialogue) = signal(false);
     let (job, set_job) = signal(Option::<Job>::None);
     // The newest loads across every project: a finished paste lives here,
     // not in the active slot, so returning to the screen starts clean.
@@ -156,13 +160,15 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
         }
         let selected = selected.get_untracked();
         let pasted = text.get_untracked();
+        let conversation = dialogue.get_untracked();
         if selected.is_empty() || pasted.trim().is_empty() {
             set_error.set("pick a project and paste something first".to_owned());
             return;
         }
         set_error.set(String::new());
         set_text.set(String::new());
-        let body = serde_json::json!({ "text": pasted }).to_string();
+        set_dialogue.set(false);
+        let body = serde_json::json!({ "text": pasted, "dialogue": conversation }).to_string();
         leptos::task::spawn_local(async move {
             match api::post::<Job>(&format!("/api/projects/{selected}/ingest"), &body).await {
                 Ok(job) => {
@@ -209,6 +215,10 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
 
     let list = move || projects.get();
 
+    let toggle_dialogue = move |_| {
+        set_dialogue.update(|value| *value = !*value);
+    };
+
     view! {
         <div class="screen">
             <Header title="Paste" set_screen />
@@ -245,6 +255,18 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                         set_text.set(event_target_value(&event));
                     }
                 />
+
+                // Opt-in per paste: a textbook dialogue looks exactly like a
+                // conversation, so only the learner can say which one this is.
+                <label class="dialogue">
+                    <input
+                        type="checkbox"
+                        prop:checked=move || dialogue.get()
+                        disabled=running
+                        on:change=toggle_dialogue
+                    />
+                    " This is a conversation I took part in"
+                </label>
 
                 <div class="row">
                     <button on:click=paste_from_clipboard disabled=running>

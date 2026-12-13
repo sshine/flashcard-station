@@ -132,6 +132,18 @@ button:disabled {
   flex: 1;
 }
 
+.paste .dialogue {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.paste .dialogue input {
+  accent-color: var(--accent);
+}
+
 .log {
   margin: 0;
   padding-left: 1.25rem;
