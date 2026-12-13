@@ -37,6 +37,10 @@ pub struct ReviewOutcome {
 ///
 /// The join carries the dictionary entry, because the back of the card is
 /// pinyin and gloss, not just the hanzi the front shows.
+///
+/// The holdout hook: `holdout_items` excludes the owner's frozen pool from
+/// every queue, for every algorithm. `#12` moves the owner from
+/// `projects.owner_id` to the card; this predicate stays the same.
 pub async fn due_cards(
     pool: &PgPool,
     owner_id: Uuid,
@@ -57,6 +61,9 @@ pub async fn due_cards(
            JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id
            WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL
              AND c.due <= $3
+             AND NOT EXISTS (
+                 SELECT 1 FROM holdout_items h
+                 WHERE h.owner_id = p.owner_id AND h.word_id = c.word_id)
            ORDER BY c.due ASC LIMIT $4"#,
         project_id,
         owner_id,
@@ -128,6 +135,8 @@ pub async fn new_words(
            WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM cards c
                              WHERE c.user_id = p.owner_id AND c.word_id = pw.word_id)
+             AND NOT EXISTS (SELECT 1 FROM holdout_items h
+                              WHERE h.owner_id = p.owner_id AND h.word_id = w.id)
            ORDER BY w.created_at ASC"#,
         project_id,
         owner_id
@@ -267,10 +276,14 @@ pub async fn review_word(
     };
 
     sqlx::query!(
-        "INSERT INTO reviews (card_id, project_id, rating, reviewed_at, stability, difficulty)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO reviews
+             (card_id, project_id, owner_id, word_id, rating, reviewed_at,
+              stability, difficulty)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         card_id,
         project_id,
+        owner_id,
+        word_id,
         i16::from(rating.grade()),
         now,
         outcome.stability,
@@ -330,10 +343,14 @@ pub async fn stats(
               JOIN projects p ON p.id = pw.project_id
               JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id
               WHERE pw.project_id = $1 AND p.owner_id = $2
-                AND pw.retired_at IS NULL AND c.due <= $3) AS "due!",
+                AND pw.retired_at IS NULL AND c.due <= $3
+                AND NOT EXISTS (SELECT 1 FROM holdout_items h
+                                WHERE h.owner_id = p.owner_id
+                                  AND h.word_id = c.word_id)) AS "due!",
              (SELECT COUNT(*) FROM reviews r
               JOIN projects p ON p.id = r.project_id
-              WHERE r.project_id = $1 AND p.owner_id = $2) AS "reviews!""#,
+              WHERE r.project_id = $1 AND p.owner_id = $2
+                AND NOT r.is_probe) AS "reviews!""#,
         project_id,
         owner_id,
         now

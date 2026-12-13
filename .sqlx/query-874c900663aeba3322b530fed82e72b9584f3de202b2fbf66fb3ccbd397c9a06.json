@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d AS \"probe_day!\"\n           FROM unnest($3::integer[]) AS d\n           WHERE $1::timestamptz + make_interval(days => d) <= $2\n             AND NOT EXISTS (\n                 SELECT 1 FROM reviews r\n                 WHERE r.owner_id = $4 AND r.word_id = $5\n                   AND r.is_probe AND r.probe_day = d)\n           ORDER BY d\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "probe_day!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Int4Array",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "874c900663aeba3322b530fed82e72b9584f3de202b2fbf66fb3ccbd397c9a06"
+}

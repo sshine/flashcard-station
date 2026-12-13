@@ -1,0 +1,141 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  c.id AS card_id, c.stability, c.difficulty,\n                  0.0::float8 AS \"hint_confidence!\",\n                  (SELECT COUNT(*) FROM reviews r WHERE r.card_id = c.id) AS \"real_reviews!\"\n           FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           JOIN words w ON w.id = pw.word_id\n           JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL\n             AND c.due <= $3\n             AND NOT EXISTS (\n                 SELECT 1 FROM holdout_items h\n                 WHERE h.owner_id = p.owner_id AND h.word_id = c.word_id)\n           ORDER BY c.due ASC LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "word_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "char_class",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "char_class"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "card_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "stability",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "stability"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "difficulty",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "difficulty"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "hint_confidence!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "real_reviews!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b8323b69b12f0571b17efc7da358293190b4ae9f4910d13d22e5158fa94b0c54"
+}

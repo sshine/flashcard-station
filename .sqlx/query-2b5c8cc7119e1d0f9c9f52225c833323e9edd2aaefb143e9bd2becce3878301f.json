@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT COUNT(DISTINCT pw.word_id) FROM project_words pw\n              JOIN projects p ON p.id = pw.project_id\n              WHERE p.owner_id = $2 AND pw.retired_at IS NULL) AS \"words!\",\n             (SELECT COUNT(*) FROM cards c WHERE c.user_id = $2) AS \"trained!\",\n             (SELECT COUNT(*) FROM cards c WHERE c.user_id = $2) AS \"cards!\",\n             (SELECT COUNT(*) FROM cards c\n              WHERE c.user_id = $2 AND c.due <= $1\n                AND EXISTS (SELECT 1 FROM project_words pw\n                            JOIN projects p ON p.id = pw.project_id\n                            WHERE p.owner_id = $2 AND pw.word_id = c.word_id\n                              AND pw.retired_at IS NULL)) AS \"due!\",\n             (SELECT COUNT(*) FROM reviews r\n              JOIN projects p ON p.id = r.project_id\n              WHERE p.owner_id = $2 AND NOT r.is_probe) AS \"reviews!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "words!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "trained!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "cards!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "due!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "reviews!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2b5c8cc7119e1d0f9c9f52225c833323e9edd2aaefb143e9bd2becce3878301f"
+}

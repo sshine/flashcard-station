@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO word_occurrences\n                 (sentence_id, dump_id, project_id, word_id, position)\n             VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9c59de48ab5c71f29bd2099e4898b44febf2bfb1984c2dbceaa7aeae3224f3b2"
+}

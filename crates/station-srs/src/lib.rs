@@ -18,6 +18,12 @@ mod scheduler;
 pub use parameters::{InvalidParameters, Parameters};
 pub use scheduler::{Elapsed, InvalidRetention, Scheduler, Scheduling};
 
+/// The scheduler's version, recorded with every probe.
+///
+/// The holdout analysis must never pool two versions: a parameter or formula
+/// change starts a new segment, and this string is what names it.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// A self-assessment of one recall, Anki's four buttons.
 ///
 /// The order is the gradient the flashcard screen shows: red, orange, green, blue.

@@ -290,3 +290,42 @@ pub struct Statistics {
     pub daily: Vec<Day>,
     pub streak: Streak,
 }
+
+/// One arm of the holdout comparison: n, the count recalled, and the Wilson
+/// 95% interval. Rates are absent when the arm has no observations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct Recall {
+    pub n: i64,
+    pub recalled: i64,
+    pub rate: Option<f64>,
+    pub ci_low: Option<f64>,
+    pub ci_high: Option<f64>,
+}
+
+/// Trained against held-out recall at one fixed interval. The difference and
+/// its interval are absent below the minimum sample of 30 per arm.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct IntervalComparison {
+    pub day: i32,
+    pub holdout: Recall,
+    pub trained: Recall,
+    pub difference_pp: Option<f64>,
+    pub difference_ci_low_pp: Option<f64>,
+    pub difference_ci_high_pp: Option<f64>,
+    pub cohens_h: Option<f64>,
+    pub enough: bool,
+}
+
+/// The holdout section's whole snapshot.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct HoldoutReport {
+    pub pool_size: i64,
+    pub contaminated: i64,
+    pub seed: Option<i64>,
+    pub algorithm: Option<String>,
+    pub probe_algorithms: Vec<String>,
+    pub intervals: Vec<IntervalComparison>,
+    pub primary_day: i32,
+    pub enough: bool,
+    pub note: String,
+}

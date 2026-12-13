@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.word_id, w.hanzi, w.pinyin, w.gloss, w.hsk_level,\n                  h.stratum, h.frequency, h.algorithm, h.assigned_at,\n                  h.contaminated_at\n           FROM holdout_items h\n           JOIN words w ON w.id = h.word_id\n           WHERE h.owner_id = $1\n           ORDER BY h.stratum, h.assigned_at, w.hanzi",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "word_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "holdout_items",
+            "name": "word_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "stratum",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "holdout_items",
+            "name": "stratum"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "frequency",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "holdout_items",
+            "name": "frequency"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "algorithm",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "holdout_items",
+            "name": "algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "assigned_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "holdout_items",
+            "name": "assigned_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "contaminated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "holdout_items",
+            "name": "contaminated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "46f97a893ff66258df4c77edfc5e91c4b3a28d747400ee1866f02f9075164b5d"
+}

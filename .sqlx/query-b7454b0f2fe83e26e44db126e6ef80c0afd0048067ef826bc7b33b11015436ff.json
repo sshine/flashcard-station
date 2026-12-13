@@ -1,0 +1,125 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT is_probe, card_id, stability, difficulty, probe_day,\n                  elapsed_days, rating, algorithm, algorithm_version\n           FROM reviews WHERE owner_id = $1 AND word_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_probe",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "is_probe"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "card_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "card_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stability",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "stability"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "difficulty",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "difficulty"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "probe_day",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "probe_day"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "elapsed_days",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "elapsed_days"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "rating",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "rating"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "algorithm",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "algorithm"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "algorithm_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "algorithm_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b7454b0f2fe83e26e44db126e6ef80c0afd0048067ef826bc7b33b11015436ff"
+}

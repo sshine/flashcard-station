@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM reviews WHERE owner_id = $1 AND word_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb513b68e0e19744af67d9fa7a54d6c3c32fbe10c12785419caf8e992d6fabd0"
+}

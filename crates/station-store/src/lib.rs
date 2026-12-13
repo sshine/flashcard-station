@@ -21,6 +21,7 @@ mod cache;
 mod dictionary;
 mod error;
 mod hints;
+mod holdout;
 mod ingest;
 mod jobs;
 mod logins;
@@ -40,6 +41,12 @@ pub use dictionary::{
 pub use error::StoreError;
 pub use hints::{
     HintTarget, WordHint, WordHintDraft, dump_hint_targets, insert_hints, project_hints,
+};
+pub use holdout::{
+    ANALYSIS_MIN_N, DEFAULT_ALGORITHM, DEFAULT_SEED, HOLDOUT_MAX, HOLDOUT_MIN, HoldoutItem,
+    HoldoutReport, IntervalComparison, PRIMARY_DAY, PROBE_DAYS, ProbeItem, ProbeOutcome, Recall,
+    contaminate, ensure_holdout, holdout_items, holdout_report, is_holdout, probe_queue,
+    record_probe,
 };
 pub use ingest::{
     IndexedDump, SlicedDump, SlicedSentence, index_dump, update_word_dictionary,

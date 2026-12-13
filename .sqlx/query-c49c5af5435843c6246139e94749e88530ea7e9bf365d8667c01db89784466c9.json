@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT COUNT(*) FROM project_words pw\n              JOIN projects p ON p.id = pw.project_id\n              WHERE pw.project_id = $1 AND p.owner_id = $2\n                AND pw.retired_at IS NULL) AS \"words!\",\n             (SELECT COUNT(*) FROM project_words pw\n              JOIN projects p ON p.id = pw.project_id\n              JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id\n              WHERE pw.project_id = $1 AND p.owner_id = $2\n                AND pw.retired_at IS NULL) AS \"cards!\",\n             (SELECT COUNT(*) FROM project_words pw\n              JOIN projects p ON p.id = pw.project_id\n              JOIN cards c ON c.user_id = p.owner_id AND c.word_id = pw.word_id\n              WHERE pw.project_id = $1 AND p.owner_id = $2\n                AND pw.retired_at IS NULL AND c.due <= $3\n                AND NOT EXISTS (SELECT 1 FROM holdout_items h\n                                WHERE h.owner_id = p.owner_id\n                                  AND h.word_id = c.word_id)) AS \"due!\",\n             (SELECT COUNT(*) FROM reviews r\n              JOIN projects p ON p.id = r.project_id\n              WHERE r.project_id = $1 AND p.owner_id = $2\n                AND NOT r.is_probe) AS \"reviews!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "words!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "cards!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "due!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "reviews!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "c49c5af5435843c6246139e94749e88530ea7e9bf365d8667c01db89784466c9"
+}

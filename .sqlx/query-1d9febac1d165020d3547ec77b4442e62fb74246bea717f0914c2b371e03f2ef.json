@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT MAX(reviewed_at) AS \"previous\"\n           FROM reviews\n           WHERE owner_id = $1 AND word_id = $2 AND is_probe",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "previous",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1d9febac1d165020d3547ec77b4442e62fb74246bea717f0914c2b371e03f2ef"
+}

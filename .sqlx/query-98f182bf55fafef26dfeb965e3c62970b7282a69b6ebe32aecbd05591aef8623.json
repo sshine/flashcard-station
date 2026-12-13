@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  NULL::uuid AS card_id, NULL::float8 AS stability, NULL::float8 AS difficulty,\n                  COALESCE((SELECT MAX(h.confidence) FROM word_hints h\n                            WHERE h.project_id = p.id AND h.word_id = w.id),\n                           0.0)::float8 AS \"hint_confidence!\",\n                  0::bigint AS \"real_reviews!\"\n           FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           JOIN words w ON w.id = pw.word_id\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL\n             AND NOT EXISTS (SELECT 1 FROM cards c\n                             WHERE c.user_id = p.owner_id AND c.word_id = pw.word_id)\n           ORDER BY w.created_at ASC",
+  "query": "SELECT h.word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  due.probe_day AS \"probe_day!: i16\",\n                  h.assigned_at + make_interval(days => due.probe_day) AS \"due_at!\"\n           FROM holdout_items h\n           JOIN words w ON w.id = h.word_id\n           JOIN LATERAL (\n               SELECT d AS probe_day\n               FROM unnest($2::integer[]) AS d\n               WHERE h.assigned_at + make_interval(days => d) <= $3\n                 AND NOT EXISTS (\n                     SELECT 1 FROM reviews r\n                     WHERE r.owner_id = h.owner_id AND r.word_id = h.word_id\n                       AND r.is_probe AND r.probe_day = d)\n               ORDER BY d\n               LIMIT 1\n           ) due ON TRUE\n           WHERE h.owner_id = $1 AND h.contaminated_at IS NULL\n           ORDER BY due.probe_day, hashtextextended(h.word_id::text, h.seed)\n           LIMIT $4",
   "describe": {
     "columns": [
       {
@@ -9,8 +9,8 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "words",
-            "name": "id"
+            "table": "holdout_items",
+            "name": "word_id"
           }
         }
       },
@@ -71,39 +71,23 @@
       },
       {
         "ordinal": 6,
-        "name": "card_id",
-        "type_info": "Uuid",
+        "name": "probe_day!: i16",
+        "type_info": "Int4",
         "origin": "Expression"
       },
       {
         "ordinal": 7,
-        "name": "stability",
-        "type_info": "Float8",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 8,
-        "name": "difficulty",
-        "type_info": "Float8",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 9,
-        "name": "hint_confidence!",
-        "type_info": "Float8",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 10,
-        "name": "real_reviews!",
-        "type_info": "Int8",
+        "name": "due_at!",
+        "type_info": "Timestamptz",
         "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Int4Array",
+        "Timestamptz",
+        "Int8"
       ]
     },
     "nullable": [
@@ -114,11 +98,8 @@
       true,
       true,
       null,
-      null,
-      null,
-      null,
       null
     ]
   },
-  "hash": "db12395eff0e4dbde394ac0b8fcd14a9c65b04a29a910d38583b97325125aef2"
+  "hash": "98f182bf55fafef26dfeb965e3c62970b7282a69b6ebe32aecbd05591aef8623"
 }

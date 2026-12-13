@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE holdout_items SET contaminated_at = now()\n           WHERE owner_id = $1 AND word_id = $2 AND contaminated_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8d27943ddb3a51d19962e0494ea00ac6fdd6697cc5964201068759527e4c801a"
+}

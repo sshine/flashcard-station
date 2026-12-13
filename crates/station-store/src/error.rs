@@ -28,4 +28,10 @@ pub enum StoreError {
 
     #[error("no card for word {0}")]
     NoCard(uuid::Uuid),
+
+    #[error("word {0} is not in this owner's holdout")]
+    NotInHoldout(uuid::Uuid),
+
+    #[error("word {0} has no probe due")]
+    NoDueProbe(uuid::Uuid),
 }

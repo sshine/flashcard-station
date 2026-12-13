@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE holdout_items SET assigned_at = $3\n         WHERE owner_id = $1 AND word_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6acf38eec2b069d652b616f8610a0b3c9439c48ad9894e6ef93f404d0e334790"
+}

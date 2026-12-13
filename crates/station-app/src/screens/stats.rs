@@ -1,21 +1,143 @@
 //! The statistics page: totals, each project's progress, reviews per day and
-//! the streak they make.
+//! the streak they make. The holdout section is a plain table: rates, n,
+//! Wilson intervals and the effect size, with no chart dependency.
 
 use leptos::prelude::*;
 
-use crate::api::{self, Statistics};
+use crate::api::{self, HoldoutReport, Recall, Statistics};
 use crate::app::Screen;
 use crate::screens::Header;
+
+/// A rate as a whole percentage. An absent rate is an em dash, never 0%.
+fn percent(rate: f64) -> String {
+    format!("{:.0}%", rate * 100.0)
+}
+
+/// `18/60 (30%)`, or an em dash when the arm has nothing.
+fn recall_text(recall: Recall) -> String {
+    match recall.rate {
+        Some(rate) => format!("{}/{} ({})", recall.recalled, recall.n, percent(rate)),
+        None => "—".to_owned(),
+    }
+}
+
+/// The Wilson interval under a recall cell, empty when there is no estimate.
+fn recall_interval(recall: Recall) -> String {
+    match (recall.ci_low, recall.ci_high) {
+        (Some(low), Some(high)) => format!("95% CI {}–{}", percent(low), percent(high)),
+        _ => String::new(),
+    }
+}
+
+/// A difference in percentage points, with its sign. Below the minimum sample
+/// the server sends no difference and this prints an em dash.
+fn difference_text(difference: Option<f64>) -> String {
+    match difference {
+        Some(value) if value > 0.0 => format!("+{value:.1} pp"),
+        Some(value) => format!("{value:.1} pp"),
+        None => "—".to_owned(),
+    }
+}
+
+/// The difference's Newcombe interval and the standardized effect size
+/// (Cohen's h), one line under the cell.
+fn difference_detail(interval: &api::IntervalComparison) -> String {
+    let Some(low) = interval.difference_ci_low_pp else {
+        return String::new();
+    };
+    let Some(high) = interval.difference_ci_high_pp else {
+        return String::new();
+    };
+    match interval.cohens_h {
+        Some(h) => format!("95% CI {low:+.1} to {high:+.1} pp · h {h:+.2}"),
+        None => format!("95% CI {low:+.1} to {high:+.1} pp"),
+    }
+}
+
+/// The holdout table, or the reason it has no rows to compare yet.
+fn holdout_section(report: HoldoutReport) -> impl IntoView {
+    let pool_line = match &report.algorithm {
+        Some(algorithm) => format!(
+            "{} held-out words · {} contaminated · pool drawn under {algorithm} · primary endpoint day {}",
+            report.pool_size, report.contaminated, report.primary_day,
+        ),
+        None => format!(
+            "{} held-out words · {} contaminated · primary endpoint day {}",
+            report.pool_size, report.contaminated, report.primary_day,
+        ),
+    };
+    let segments = (report.probe_algorithms.len() > 1).then(|| {
+        format!(
+            "probes span {} algorithm versions; a version change starts a new segment and the segments must not be pooled",
+            report.probe_algorithms.len(),
+        )
+    });
+    let rows = report
+        .intervals
+        .iter()
+        .map(|interval| {
+            view! {
+                <tr class=if interval.enough { "" } else { "not-enough" }>
+                    <td>{format!("day {}", interval.day)}</td>
+                    <td class="count">
+                        {recall_text(interval.holdout)}
+                        <span class="ci">{recall_interval(interval.holdout)}</span>
+                    </td>
+                    <td class="count">
+                        {recall_text(interval.trained)}
+                        <span class="ci">{recall_interval(interval.trained)}</span>
+                    </td>
+                    <td class="count">
+                        {difference_text(interval.difference_pp)}
+                        <span class="ci">{difference_detail(interval)}</span>
+                    </td>
+                </tr>
+            }
+        })
+        .collect::<Vec<_>>();
+    view! {
+        <div class="holdout-section">
+            <h2>"Holdout evaluation"</h2>
+            <p class="hint">{pool_line}</p>
+            <p class="hint">{report.note}</p>
+            {segments.map(|warning| view! { <p class="error">{warning}</p> })}
+            <div class="holdout-wrap">
+                <table class="holdout">
+                    <thead>
+                        <tr>
+                            <th>"Interval"</th>
+                            <th>"Held out"</th>
+                            <th>"Trained"</th>
+                            <th>"Difference"</th>
+                        </tr>
+                    </thead>
+                    <tbody>{rows}</tbody>
+                </table>
+            </div>
+            <p class="hint">
+                "Held-out recall is the unconfounded measure; trained recall is descriptive, \
+                 because the scheduler chose those cards. Difference is held out minus trained, \
+                 and is association, not a causal estimate."
+            </p>
+        </div>
+    }
+}
 
 #[component]
 pub fn Stats(set_screen: WriteSignal<Screen>) -> impl IntoView {
     let (stats, set_stats) = signal(Option::<Statistics>::None);
     let (error, set_error) = signal(String::new());
+    let (holdout, set_holdout) = signal(Option::<HoldoutReport>::None);
+    let (holdout_error, set_holdout_error) = signal(String::new());
 
     leptos::task::spawn_local(async move {
         match api::get::<Statistics>("/api/stats").await {
             Ok(snapshot) => set_stats.set(Some(snapshot)),
             Err(err) => set_error.set(err),
+        }
+        match api::get::<HoldoutReport>("/api/holdout").await {
+            Ok(report) => set_holdout.set(Some(report)),
+            Err(err) => set_holdout_error.set(err),
         }
     });
 
@@ -117,6 +239,13 @@ pub fn Stats(set_screen: WriteSignal<Screen>) -> impl IntoView {
                                 </thead>
                                 <tbody>{rows}</tbody>
                             </table>
+
+                            {holdout.get().map(holdout_section)}
+                            {
+                                let message = holdout_error.get();
+                                (!message.is_empty())
+                                    .then(|| view! { <p class="error">{message}</p> })
+                            }
 
                             <h2>"Reviews per day"</h2>
                             <div class="bars">{bars}</div>

@@ -40,6 +40,8 @@ pub fn router() -> Router<AppState> {
         .route("/loads/{dump_id}", get(get_load))
         .route("/projects/{id}/dictionary", get(project_dictionary))
         .route("/stats", get(statistics))
+        .route("/holdout", get(holdout))
+        .route("/holdout/probes", get(probes).post(probe))
 }
 
 async fn list_projects(
@@ -269,6 +271,104 @@ async fn statistics(
     ))
 }
 
+/// The algorithm label a pool and its probes carry until a scheduler switch
+/// is wired through. The pool's identity never depends on it.
+const ALGORITHM: &str = station_store::DEFAULT_ALGORITHM;
+
+/// Draws the pool if the dictionary has enough untrained words, then answers
+/// with the whole comparison.
+///
+/// Selection is lazy and one-way: the first call after 50 untrained words
+/// exist assigns the pool, and no later call — under any algorithm — changes
+/// it.
+async fn holdout(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<Json<station_store::HoldoutReport>, ApiError> {
+    station_store::ensure_holdout(
+        &state.pool,
+        user.id,
+        ALGORITHM,
+        station_srs::VERSION,
+        station_store::DEFAULT_SEED,
+    )
+    .await?;
+    Ok(Json(
+        station_store::holdout_report(&state.pool, user.id, Utc::now()).await?,
+    ))
+}
+
+/// `GET /api/holdout/probes`: the held-out words whose fixed interval is due.
+async fn probes(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<Json<Vec<station_store::ProbeItem>>, ApiError> {
+    station_store::ensure_holdout(
+        &state.pool,
+        user.id,
+        ALGORITHM,
+        station_srs::VERSION,
+        station_store::DEFAULT_SEED,
+    )
+    .await?;
+    Ok(Json(
+        station_store::probe_queue(&state.pool, user.id, Utc::now(), 20).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct ProbeRequest {
+    word_id: Uuid,
+    /// "again", "hard", "good" or "easy" — the same four buttons.
+    rating: String,
+}
+
+/// `POST /api/holdout/probes`: one probe rating.
+///
+/// The interval is inferred from the pool's assignment and the probes already
+/// recorded, so a client cannot choose a flattering interval. The review is
+/// tagged `is_probe`, carries no card and never touches FSRS memory or the
+/// ordinary statistics.
+async fn probe(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Json(request): Json<ProbeRequest>,
+) -> Result<Json<station_store::ProbeOutcome>, ApiError> {
+    station_store::ensure_holdout(
+        &state.pool,
+        user.id,
+        ALGORITHM,
+        station_srs::VERSION,
+        station_store::DEFAULT_SEED,
+    )
+    .await?;
+    let rating = parse_rating(&request.rating)?;
+    let outcome = station_store::record_probe(
+        &state.pool,
+        user.id,
+        request.word_id,
+        rating,
+        Utc::now(),
+        ALGORITHM,
+        station_srs::VERSION,
+    )
+    .await?;
+    Ok(Json(outcome))
+}
+
+/// The four buttons' names, shared by ordinary reviews and probes.
+fn parse_rating(rating: &str) -> Result<Rating, ApiError> {
+    match rating {
+        "again" => Ok(Rating::Again),
+        "hard" => Ok(Rating::Hard),
+        "good" => Ok(Rating::Good),
+        "easy" => Ok(Rating::Easy),
+        other => Err(ApiError::bad_request(format!(
+            "a rating is again, hard, good or easy, not {other:?}"
+        ))),
+    }
+}
+
 /// `GET /api/projects/{id}/dictionary`: a project's whole vocabulary.
 #[derive(serde::Serialize)]
 struct DictionaryView {
@@ -303,17 +403,7 @@ async fn review(
     Path(project_id): Path<Uuid>,
     Json(request): Json<ReviewRequest>,
 ) -> Result<Json<station_store::ReviewOutcome>, ApiError> {
-    let rating = match request.rating.as_str() {
-        "again" => Rating::Again,
-        "hard" => Rating::Hard,
-        "good" => Rating::Good,
-        "easy" => Rating::Easy,
-        other => {
-            return Err(ApiError::bad_request(format!(
-                "a rating is again, hard, good or easy, not {other:?}"
-            )));
-        }
-    };
+    let rating = parse_rating(&request.rating)?;
     let outcome = station_store::review_word(
         &state.pool,
         user.id,

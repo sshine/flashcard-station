@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT algorithm || ' ' || algorithm_version AS \"segment!\"\n           FROM reviews\n           WHERE owner_id = $1 AND is_probe\n           ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "segment!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "862972e128a1e754fc02ebb5fb346b15294888ab4a2283ac3ac3224834b5808b"
+}

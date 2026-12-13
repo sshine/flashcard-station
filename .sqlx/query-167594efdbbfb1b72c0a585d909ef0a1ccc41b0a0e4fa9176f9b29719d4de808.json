@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(*) AS \"cards!\" FROM cards c\n           JOIN projects p ON p.id = c.project_id\n           WHERE p.owner_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cards!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "167594efdbbfb1b72c0a585d909ef0a1ccc41b0a0e4fa9176f9b29719d4de808"
+}

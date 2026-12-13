@@ -93,7 +93,9 @@ impl From<station_store::StoreError> for ApiError {
             | station_store::StoreError::NoProjectById(_)
             | station_store::StoreError::NoCard(_)
             | station_store::StoreError::NoWord(_)
-            | station_store::StoreError::NoJob(_) => ApiError::not_found(source.to_string()),
+            | station_store::StoreError::NoJob(_)
+            | station_store::StoreError::NotInHoldout(_)
+            | station_store::StoreError::NoDueProbe(_) => ApiError::not_found(source.to_string()),
             station_store::StoreError::NameTaken(_) => ApiError::bad_request(source.to_string()),
             _ => ApiError::internal(source),
         }

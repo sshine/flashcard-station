@@ -162,3 +162,44 @@ test("the statistics page draws its totals, projects and calendar", async ({
   await expect(page.locator(".words tbody tr", { hasText: "Main" })).toBeVisible();
   await expect(page.locator(".calendar .cell")).toHaveCount(84);
 });
+
+test("the statistics page reports the holdout, and says when it has no data", async ({
+  page,
+  context,
+}) => {
+  // A subject of its own: the shared fixture account may have accumulated
+  // words from the tests above, and this test is about the empty state.
+  await context.addCookies([sessionCookie("holdout-e2e")]);
+  // A fresh account has nowhere near 50 untrained words, so the endpoint
+  // answers a pool-less report instead of drawing a thin one. The six fixed
+  // intervals are still present, and the guard says why they are empty.
+  const response = await context.request.get(`${BASE}/api/holdout`);
+  expect(response.ok()).toBeTruthy();
+  const report = (await response.json()) as {
+    pool_size: number;
+    intervals: { day: number }[];
+    enough: boolean;
+    note: string;
+  };
+  expect(report.pool_size).toBe(0);
+  expect(report.intervals.map((interval) => interval.day)).toEqual([
+    1, 3, 7, 14, 30, 60,
+  ]);
+  expect(report.enough).toBe(false);
+  expect(report.note).toContain("not enough data");
+
+  const probes = await context.request.get(`${BASE}/api/holdout/probes`);
+  expect(probes.ok()).toBeTruthy();
+  expect(await probes.json()).toEqual([]);
+
+  await page.goto("/app#stats");
+  await expect(
+    page.getByRole("heading", { name: "Holdout evaluation" }),
+  ).toBeVisible();
+  const rows = page.locator(".holdout tbody tr");
+  await expect(rows).toHaveCount(6);
+  await expect(rows.first()).toContainText("day 1");
+  await expect(page.locator(".holdout-section")).toContainText(
+    "not enough data",
+  );
+});

@@ -597,3 +597,52 @@ button:disabled {
 .calendar .level-3 {
   background: var(--accent);
 }
+
+/* --- holdout ------------------------------------------------------------ */
+
+/* A table, not a chart: four columns fit a phone, and the wrapper scrolls
+   rather than clipping a long number on the narrowest screen. */
+.holdout-wrap {
+  overflow-x: auto;
+}
+
+.holdout {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.holdout th,
+.holdout td {
+  padding: 0.4rem 0.35rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.holdout th {
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.holdout td:first-child {
+  white-space: nowrap;
+}
+
+.holdout td.count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.holdout .ci {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+/* Below the minimum sample the row still has a rate, but no difference: the
+   dimming says "descriptive only" without hiding the n. */
+.holdout tr.not-enough td {
+  color: var(--muted);
+}

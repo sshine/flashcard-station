@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.probe_day AS \"day!\", COUNT(*) AS \"n!\",\n                  COUNT(*) FILTER (WHERE r.rating > 1) AS \"recalled!\"\n           FROM reviews r\n           JOIN holdout_items h\n             ON h.owner_id = r.owner_id AND h.word_id = r.word_id\n           WHERE r.owner_id = $1 AND r.is_probe AND h.contaminated_at IS NULL\n           GROUP BY r.probe_day",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "probe_day"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "recalled!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "75abb838083ccaf9e8b9d205289df46c5c2abef86139d96ea184013bb089d09b"
+}

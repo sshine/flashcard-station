@@ -68,7 +68,7 @@ pub async fn statistics(
                               AND pw.retired_at IS NULL)) AS "due!",
              (SELECT COUNT(*) FROM reviews r
               JOIN projects p ON p.id = r.project_id
-              WHERE p.owner_id = $2) AS "reviews!""#,
+              WHERE p.owner_id = $2 AND NOT r.is_probe) AS "reviews!""#,
         now,
         owner_id
     )
@@ -106,7 +106,7 @@ pub async fn statistics(
                 SELECT date_trunc('day', r.reviewed_at) AS day, COUNT(*) AS n
                 FROM reviews r
                 JOIN projects p ON p.id = r.project_id
-                WHERE p.owner_id = $2
+                WHERE p.owner_id = $2 AND NOT r.is_probe
                 GROUP BY 1) r ON r.day = d
            ORDER BY d"#,
         now,
