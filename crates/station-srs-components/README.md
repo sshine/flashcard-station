@@ -62,6 +62,30 @@ words that contain it remain in the queue.
 A text that is both a dictionary word and a component (女, 口) is always a word
 card; the threshold is for components that have no standalone life.
 
+## Helper cards
+
+A hard word can show up to two helpers beside it. A helper is a foothold, never
+a card: it is read-only, never queued and never reviewed. `helpers(target, candidates, decompositions)` picks them from the learner's own project
+dictionary in this order:
+
+1. **Shared character** — 牙刷 and 牙 for 牙膏. The word must be known or at least
+   as frequent as the target; a rarer unknown word is not a foothold.
+1. **Component** — a semantic or phonetic component of one of the target's
+   characters, when the component is itself a dictionary word. Semantic edges
+   come first.
+1. **Related** — a word at the same HSK level, for the pattern rather than a
+   shared character.
+
+`Candidate::new(text, frequency)` plus `.with_hsk_level(level)` and
+`.with_known(true)` describe one project word. `MAX_HELPERS` is 2, and the
+selection is deterministic: the same dictionary and target always produce the
+same list, and a target nothing can help returns an empty one.
+
+The archive has **no character-decomposition table yet**. The server therefore
+passes an empty decomposition list and gets the shared-character and HSK-band
+paths only; the component path is implemented and tested but waits for radical
+data. This is deliberate: no helper is invented from a guess about etymology.
+
 ## API
 
 ```rust
@@ -98,6 +122,7 @@ The important pieces:
 - `Ordering::component_value(unit)` — the recursive value, cycle-safe.
 - `Ordering::component_status(component, studied)` — derived characters, progress, unlock state.
 - `Ordering::queue(candidates, studied, algorithm)` — ordered `items` and `hidden` components.
+- `Candidate::new(text, frequency)` and `helpers(target, candidates, decompositions)` — up to two helper cards for a hard word, with a kind and a reason.
 
 Nothing here reads a clock, a database, an environment variable or a file. The
 study set is a `HashSet<String>` argument, so one `Ordering` can serve every
@@ -135,6 +160,10 @@ Review scheduling stays exactly as it is: take the chosen card and hand it to
   within one dictionary.
 - **Hand-curated decompositions.** The component graph and its confidences are
   priors, not learned. Bad edges produce plausible-looking but wrong orders.
+- **No decomposition source yet.** Nothing in the archive stores a character's
+  components, so the server's helper cards currently use shared characters and
+  HSK bands only. The component path is ready when that table lands; it will
+  not be guessed from etymology.
 - **Confidence is per edge, not per learner.** It says how regular a component is
   in the language, not how well this learner knows it.
 - **The score is not a memory model.** It says nothing about forgetting; that is
@@ -151,8 +180,10 @@ Review scheduling stays exactly as it is: take the chosen card and hand it to
 the acceptance criteria (好 over an equally frequent isolated word, 口 over 门,
 low-confidence components, the radical threshold, the algorithm switch) and the
 failure modes (cycles, depth cap, missing decomposition, an empty dictionary).
-The unit tests beside the code cover the index, confidence clamping and the
-recursive value directly.
+`tests/helpers.rs` holds the helper fixture: 牙膏/牙刷/牙, a semantic-before-
+phonetic pair, the same-band fallback, the cap, determinism, and a target that
+stands alone. The unit tests beside the code cover the index, confidence
+clamping and the recursive value directly.
 
 ```console
 $ cargo test -p station-srs-components

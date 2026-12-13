@@ -45,6 +45,16 @@
 //! ([`Config::radical_threshold`]). Until then it appears in [`Queue::hidden`]
 //! with its progress.
 //!
+//! # Helper cards
+//!
+//! A word that is too hard can carry up to two helpers: words from the
+//! learner's own project dictionary that share a character and are known or at
+//! least as frequent, a semantic or phonetic component from the decomposition
+//! data, or a word at the same HSK level. `helpers` is a pure function and a
+//! helper is never a card, a queue item or a review. The archive has no
+//! character-decomposition table yet, so a server supplies no edges and gets
+//! the shared-character and related paths; radical data is a follow-up.
+//!
 //! # Example
 //!
 //! ```
@@ -95,10 +105,12 @@
 
 mod component;
 mod dictionary;
+mod helpers;
 mod ordering;
 
 pub use component::{Component, ComponentKind, Decomposition};
 pub use dictionary::{Dictionary, Word};
+pub use helpers::{Candidate, Helper, HelperKind, MAX_HELPERS, helpers};
 pub use ordering::{
     ALGORITHM_ENV, Algorithm, CardKind, ComponentStatus, Config, Ordering, Queue, RankedItem,
     UnknownAlgorithm,
