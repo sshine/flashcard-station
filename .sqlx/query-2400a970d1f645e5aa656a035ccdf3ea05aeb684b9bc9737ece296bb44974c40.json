@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO dictionary_cache (hanzi, folded, pinyin, gloss, char_class, hsk_level)\n           VALUES ($1, $2, $3, $4, $5, $6)\n           ON CONFLICT (hanzi) DO UPDATE\n           SET folded = EXCLUDED.folded, pinyin = EXCLUDED.pinyin,\n               gloss = EXCLUDED.gloss, char_class = EXCLUDED.char_class,\n               hsk_level = EXCLUDED.hsk_level",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2400a970d1f645e5aa656a035ccdf3ea05aeb684b9bc9737ece296bb44974c40"
+}

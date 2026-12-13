@@ -38,10 +38,12 @@ pub struct IndexedDump {
 /// is immediately trainable.
 pub async fn index_dump(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     content: &str,
     sliced: &SlicedDump,
 ) -> Result<IndexedDump, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let mut tx: Transaction<'_, Postgres> = pool.begin().await?;
     let mut counts = IngestCounts::default();
     let mut word_ids: HashMap<String, Uuid> = HashMap::new();
@@ -86,7 +88,7 @@ pub async fn index_dump(
             let word_id = match word_ids.get(hanzi) {
                 Some(id) => *id,
                 None => {
-                    let id = word_id_for(&mut tx, hanzi, &mut counts).await?;
+                    let id = word_id_for(&mut tx, owner_id, hanzi, &mut counts).await?;
                     word_ids.insert(hanzi.to_owned(), id);
                     id
                 }
@@ -124,22 +126,33 @@ fn words_in_sentence<'a>(text: &str, words: &'a [String]) -> (Vec<&'a str>, usiz
     (kept, dropped)
 }
 
-/// One word's dictionary row, creating it if the archive does not have one.
+/// One word's dictionary row, creating it if this owner's dictionary does not
+/// have it. Another owner's entry for the same hanzi is a different row, and
+/// this query never sees it.
 async fn word_id_for(
     tx: &mut PgConnection,
+    owner_id: Uuid,
     hanzi: &str,
     counts: &mut IngestCounts,
 ) -> Result<Uuid, StoreError> {
-    if let Some(id) = sqlx::query_scalar!("SELECT id FROM words WHERE hanzi = $1", hanzi)
-        .fetch_optional(&mut *tx)
-        .await?
+    if let Some(id) = sqlx::query_scalar!(
+        "SELECT id FROM words WHERE owner_id = $1 AND hanzi = $2",
+        owner_id,
+        hanzi
+    )
+    .fetch_optional(&mut *tx)
+    .await?
     {
         return Ok(id);
     }
     counts.new_words += 1;
-    let id = sqlx::query_scalar!("INSERT INTO words (hanzi) VALUES ($1) RETURNING id", hanzi)
-        .fetch_one(&mut *tx)
-        .await?;
+    let id = sqlx::query_scalar!(
+        "INSERT INTO words (owner_id, hanzi) VALUES ($1, $2) RETURNING id",
+        owner_id,
+        hanzi
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     Ok(id)
 }
 
@@ -169,17 +182,23 @@ async fn bind_occurrences(
     Ok(())
 }
 
-/// Dictionary entries the archive holds but has never looked up: harvested by
+/// Dictionary entries the owner holds but has never looked up: harvested by
 /// some dump, still waiting for their pinyin and gloss.
 ///
 /// The enrichment phase asks for these and nothing else, which is what keeps
-/// the dictionary from paying twice for the same word.
-pub async fn words_without_dictionary(pool: &PgPool, limit: i64) -> Result<Vec<Word>, StoreError> {
+/// the dictionary from paying twice for the same word. Another owner's
+/// backlog is invisible here.
+pub async fn words_without_dictionary(
+    pool: &PgPool,
+    owner_id: Uuid,
+    limit: i64,
+) -> Result<Vec<Word>, StoreError> {
     let words = sqlx::query_as!(
         Word,
         r#"SELECT id, hanzi, pinyin, gloss, char_class, hsk_level
-           FROM words WHERE pinyin IS NULL
-           ORDER BY created_at ASC LIMIT $1"#,
+           FROM words WHERE owner_id = $1 AND pinyin IS NULL
+           ORDER BY created_at ASC LIMIT $2"#,
+        owner_id,
         limit
     )
     .fetch_all(pool)
@@ -187,25 +206,32 @@ pub async fn words_without_dictionary(pool: &PgPool, limit: i64) -> Result<Vec<W
     Ok(words)
 }
 
-/// Fills in one word's dictionary entry.
+/// Fills in one of the owner's words' dictionary entries.
 pub async fn update_word_dictionary(
     pool: &PgPool,
+    owner_id: Uuid,
     id: Uuid,
     pinyin: &str,
     gloss: &str,
     char_class: &str,
     hsk_level: Option<i16>,
 ) -> Result<(), StoreError> {
-    sqlx::query!(
-        "UPDATE words SET pinyin = $2, gloss = $3, char_class = $4, hsk_level = $5 WHERE id = $1",
+    let updated = sqlx::query!(
+        "UPDATE words SET pinyin = $3, gloss = $4, char_class = $5, hsk_level = $6
+         WHERE id = $1 AND owner_id = $2",
         id,
+        owner_id,
         pinyin,
         gloss,
         char_class,
         hsk_level
     )
     .execute(pool)
-    .await?;
+    .await?
+    .rows_affected();
+    if updated == 0 {
+        return Err(StoreError::NoWord(id));
+    }
     Ok(())
 }
 

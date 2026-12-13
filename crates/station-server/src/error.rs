@@ -86,9 +86,11 @@ impl ApiError {
 impl From<station_store::StoreError> for ApiError {
     fn from(source: station_store::StoreError) -> Self {
         match source {
-            station_store::StoreError::NoProject(_) | station_store::StoreError::NoCard(_) => {
-                ApiError::not_found(source.to_string())
-            }
+            station_store::StoreError::NoProject(_)
+            | station_store::StoreError::NoProjectById(_)
+            | station_store::StoreError::NoCard(_)
+            | station_store::StoreError::NoWord(_)
+            | station_store::StoreError::NoJob(_) => ApiError::not_found(source.to_string()),
             station_store::StoreError::NameTaken(_) => ApiError::bad_request(source.to_string()),
             _ => ApiError::internal(source),
         }

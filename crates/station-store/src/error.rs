@@ -11,8 +11,17 @@ pub enum StoreError {
     #[error("no project named {0}")]
     NoProject(String),
 
+    #[error("no project {0}")]
+    NoProjectById(uuid::Uuid),
+
     #[error("a project called {0} already exists")]
     NameTaken(String),
+
+    #[error("no word {0}")]
+    NoWord(uuid::Uuid),
+
+    #[error("no job {0}")]
+    NoJob(uuid::Uuid),
 
     #[error("no card for word {0}")]
     NoCard(uuid::Uuid),

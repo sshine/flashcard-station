@@ -1,0 +1,111 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  NULL::uuid AS card_id, NULL::float8 AS stability, NULL::float8 AS difficulty\n           FROM words w\n           JOIN projects p ON p.id = $1 AND p.owner_id = $2\n           WHERE w.owner_id = p.owner_id\n             AND EXISTS (SELECT 1 FROM word_occurrences o\n                         WHERE o.project_id = p.id AND o.word_id = w.id)\n             AND NOT EXISTS (SELECT 1 FROM cards c\n                              WHERE c.project_id = p.id AND c.word_id = w.id)\n           ORDER BY w.created_at ASC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "word_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "char_class",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "char_class"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "card_id",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "stability",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "difficulty",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "44931859843f5d1650e208a5a22ab7e533ece946cf41f6f515a12ad47441e5cc"
+}

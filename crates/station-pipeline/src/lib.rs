@@ -42,8 +42,8 @@ use rig_core::providers::opencode;
 
 use slicing::SliceMerge;
 use station_store::{
-    IngestCounts, SlicedDump, TrainingStats, index_dump, stats, update_word_dictionary,
-    words_without_dictionary,
+    IngestCounts, SlicedDump, TrainingStats, cache_word, cached_word, index_dump, stats,
+    update_word_dictionary, words_without_dictionary,
 };
 
 /// The largest paste the pipeline will take in one piece.
@@ -212,6 +212,7 @@ impl From<rig_core::error::ProviderError> for PipelineError {
 pub async fn ingest(
     llm: &Llm,
     pool: &station_store::Pool,
+    owner_id: Uuid,
     project_id: Uuid,
     text: &str,
     progress: mpsc::Sender<PhaseEvent>,
@@ -220,7 +221,7 @@ pub async fn ingest(
     let sliced = match slice_and_dice(llm, text).await? {
         SliceOutcome::Chinese(sliced) => sliced,
         SliceOutcome::NotChinese => {
-            let stats = stats(pool, project_id, Utc::now()).await?;
+            let stats = stats(pool, owner_id, project_id, Utc::now()).await?;
             let report = IngestReport {
                 project_id,
                 dump_id: None,
@@ -241,7 +242,7 @@ pub async fn ingest(
     };
     let _ = progress.send(PhaseEvent::Sliced).await;
 
-    let indexed = index_dump(pool, project_id, text, &sliced).await?;
+    let indexed = index_dump(pool, owner_id, project_id, text, &sliced).await?;
     let _ = progress
         .send(PhaseEvent::Indexed {
             dump_id: indexed.dump_id,
@@ -249,14 +250,14 @@ pub async fn ingest(
         })
         .await;
 
-    let enriched = enrich_missing(llm, pool, ENRICH_BATCH, ENRICH_CAP_PER_INGEST).await?;
+    let enriched = enrich_missing(llm, pool, owner_id, ENRICH_BATCH, ENRICH_CAP_PER_INGEST).await?;
     let _ = progress
         .send(PhaseEvent::Enriched {
             looked_up: enriched,
         })
         .await;
 
-    let stats = stats(pool, project_id, Utc::now()).await?;
+    let stats = stats(pool, owner_id, project_id, Utc::now()).await?;
     let report = IngestReport {
         project_id,
         dump_id: Some(indexed.dump_id),
@@ -436,50 +437,118 @@ fn halves(chunk: &str) -> Vec<String> {
         .collect()
 }
 
-/// The enrichment phase: every word in the dictionary without pinyin, looked
-/// up in batches until the cap or the backlog runs out.
+/// The enrichment phase: every word in one owner's dictionary without
+/// pinyin, filled from the shared cache where it can and looked up in batches
+/// otherwise, until the cap or the backlog runs out.
+///
+/// The cache is what keeps two users from paying for the same word: a hit
+/// writes the user's row and never reaches the model, and a miss's answer is
+/// written to both the user's row and the cache. The cap counts words sent to
+/// the model; filling a row from the cache is free and does not spend it.
 ///
 /// A batch that parses into nothing stops the loop rather than spinning on a
 /// word the model keeps failing to place; its words stay NULL and the next
-/// ingest tries again.
+/// ingest tries again, while the cache serves whoever already has them.
 pub async fn enrich_missing(
     llm: &Llm,
     pool: &station_store::Pool,
+    owner_id: Uuid,
     batch: usize,
     cap: u64,
 ) -> Result<u64, PipelineError> {
-    let mut total: u64 = 0;
-    while total < cap {
-        let missing = words_without_dictionary(pool, batch as i64).await?;
+    let llm = llm.clone();
+    enrich_with(pool, owner_id, batch, cap, move |lookup| {
+        let llm = llm.clone();
+        Box::pin(async move { llm.ask(prompts::DICTIONARY, lookup).await })
+    })
+    .await
+}
+
+/// The enrichment loop with the question abstracted, so a test can script the
+/// gateway's answers (or count that none were asked) without a network.
+async fn enrich_with<F>(
+    pool: &station_store::Pool,
+    owner_id: Uuid,
+    batch: usize,
+    cap: u64,
+    ask: F,
+) -> Result<u64, PipelineError>
+where
+    F: for<'a> Fn(&'a str) -> AskFuture<'a>,
+{
+    let mut filled: u64 = 0;
+    let mut asked: u64 = 0;
+    while asked < cap {
+        let missing = words_without_dictionary(pool, owner_id, batch as i64).await?;
         if missing.is_empty() {
             break;
         }
-        let mut lookup = String::new();
-        for (i, word) in missing.iter().enumerate() {
-            if i > 0 {
-                lookup.push('\n');
-            }
-            lookup.push_str(&word.hanzi);
-        }
-        let reply = llm.ask(prompts::DICTIONARY, &lookup).await?;
-        let entries: Vec<DictEntry> = parse_json(&reply)?;
 
+        // Cache first: the answer, if it is there, is already paid for.
+        let mut misses = Vec::new();
         let mut updated = 0u64;
         for word in &missing {
-            let Some(entry) = entry_for(&entries, &word.hanzi) else {
-                continue;
-            };
-            update_word_dictionary(
-                pool,
-                word.id,
-                &entry.pinyin,
-                &entry.gloss,
-                &entry.char_class,
-                entry.hsk_level.map(i16::from),
-            )
-            .await?;
-            updated += 1;
+            match cached_word(pool, &word.hanzi).await? {
+                Some(entry) => {
+                    update_word_dictionary(
+                        pool,
+                        owner_id,
+                        word.id,
+                        &entry.pinyin,
+                        &entry.gloss,
+                        &entry.char_class,
+                        entry.hsk_level,
+                    )
+                    .await?;
+                    updated += 1;
+                }
+                None => misses.push(word),
+            }
         }
+
+        if !misses.is_empty() {
+            let mut lookup = String::new();
+            for (i, word) in misses.iter().enumerate() {
+                if i > 0 {
+                    lookup.push('\n');
+                }
+                lookup.push_str(&word.hanzi);
+            }
+            let reply = ask(&lookup).await?;
+            let entries: Vec<DictEntry> = parse_json(&reply)?;
+            asked += misses.len() as u64;
+
+            for word in &misses {
+                let Some(entry) = entry_for(&entries, &word.hanzi) else {
+                    continue;
+                };
+                let hsk_level = entry.hsk_level.map(i16::from);
+                // The cache is written under the word's own writing, so the
+                // next harvest of this exact hanzi is an exact hit; a word in
+                // the other script still finds it through the folded form.
+                cache_word(
+                    pool,
+                    &word.hanzi,
+                    &entry.pinyin,
+                    &entry.gloss,
+                    &entry.char_class,
+                    hsk_level,
+                )
+                .await?;
+                update_word_dictionary(
+                    pool,
+                    owner_id,
+                    word.id,
+                    &entry.pinyin,
+                    &entry.gloss,
+                    &entry.char_class,
+                    hsk_level,
+                )
+                .await?;
+                updated += 1;
+            }
+        }
+
         if updated == 0 {
             tracing::warn!(
                 "an enrichment batch of {} produced no usable entries",
@@ -487,9 +556,9 @@ pub async fn enrich_missing(
             );
             break;
         }
-        total += updated;
+        filled += updated;
     }
-    Ok(total)
+    Ok(filled)
 }
 
 /// One dictionary lookup's reply entry.
@@ -559,6 +628,114 @@ mod tests {
 
     use super::*;
     use crate::slicing::SlicedReply;
+
+    /// The database these tests share, when this run has one; `just test-db`
+    /// is the door in, and plain `cargo test` skips them.
+    async fn test_pool() -> Option<station_store::Pool> {
+        let url = std::env::var("STATION_TEST_DATABASE_URL").ok()?;
+        let pool = station_store::connect(&url, 4).await.ok()?;
+        station_store::migrate(&pool).await.ok()?;
+        Some(pool)
+    }
+
+    /// Two owners harvest the same word. The first pays for the lookup; the
+    /// second is served from the shared cache without the model being asked,
+    /// and still gets a dictionary row of their own.
+    #[tokio::test]
+    async fn the_second_owner_of_a_word_gets_it_from_the_cache_without_a_question() {
+        let Some(pool) = test_pool().await else {
+            eprintln!(
+                "skipping the shared dictionary cache: set STATION_TEST_DATABASE_URL (just test-db)"
+            );
+            return;
+        };
+        // A fake word unique to this run: a database that was not thrown away
+        // cannot already hold it, so the first owner really is a miss.
+        let word = format!("学{}", Uuid::new_v4().simple());
+        let sentence = format!("我{word}中文。");
+        let sliced = station_store::SlicedDump {
+            sentences: vec![station_store::SlicedSentence {
+                text: sentence.clone(),
+                words: vec![word.clone()],
+            }],
+        };
+
+        let alice = station_store::sign_in(
+            &pool,
+            &format!("alice-{}", Uuid::new_v4().simple()),
+            None,
+            None,
+        )
+        .await
+        .expect("sign alice in");
+        let bob = station_store::sign_in(
+            &pool,
+            &format!("bob-{}", Uuid::new_v4().simple()),
+            None,
+            None,
+        )
+        .await
+        .expect("sign bob in");
+        let alice_project = station_store::seed_default_project(&pool, alice.id)
+            .await
+            .expect("alice's Main");
+        let bob_project = station_store::seed_default_project(&pool, bob.id)
+            .await
+            .expect("bob's Main");
+        station_store::index_dump(&pool, alice.id, alice_project.id, &sentence, &sliced)
+            .await
+            .expect("index alice's word");
+        station_store::index_dump(&pool, bob.id, bob_project.id, &sentence, &sliced)
+            .await
+            .expect("index bob's word");
+
+        // Alice's dictionary does not have the word, so the model is asked
+        // once and the answer lands in her row and the cache.
+        let asked = std::cell::Cell::new(0u32);
+        let reply = format!(
+            r#"[{{"hanzi":"{word}","pinyin":"xuéxí","gloss":"to study","char_class":"verb","hsk_level":1}}]"#
+        );
+        let filled = enrich_with(&pool, alice.id, 50, 500, |_lookup| {
+            asked.set(asked.get() + 1);
+            let reply = reply.clone();
+            Box::pin(async move { Ok(reply) })
+        })
+        .await
+        .expect("enrich alice's word");
+        assert_eq!(asked.get(), 1);
+        assert_eq!(filled, 1);
+
+        // Bob's dictionary does not have it either, but the cache does. The
+        // closure would fail the test if it were ever called.
+        let calls = std::cell::Cell::new(0u32);
+        let filled = enrich_with(&pool, bob.id, 50, 500, |_lookup| {
+            calls.set(calls.get() + 1);
+            Box::pin(async {
+                Err(PipelineError::Unparseable {
+                    reason: "the cache should have answered this".to_owned(),
+                    head: String::new(),
+                    tail: String::new(),
+                })
+            })
+        })
+        .await
+        .expect("enrich bob's word from the cache");
+        assert_eq!(calls.get(), 0, "the second owner does not call the model");
+        assert_eq!(filled, 1);
+
+        let words = station_store::project_words(&pool, bob.id, bob_project.id, 10)
+            .await
+            .expect("bob's dictionary");
+        assert_eq!(words.len(), 1, "bob still has a dictionary row of his own");
+        assert_eq!(words[0].pinyin.as_deref(), Some("xuéxí"));
+        assert_eq!(words[0].gloss.as_deref(), Some("to study"));
+        assert_eq!(words[0].hsk_level, Some(1));
+        let cached = station_store::cached_word(&pool, &word)
+            .await
+            .expect("read the cache")
+            .expect("the word is cached");
+        assert_eq!(cached.pinyin, "xuéxí");
+    }
 
     #[test]
     fn a_fenced_reply_still_parses() {

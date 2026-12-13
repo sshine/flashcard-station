@@ -15,6 +15,8 @@ mod jobs;
 mod oidc;
 mod session;
 mod state;
+#[cfg(test)]
+mod testdb;
 
 use std::process::ExitCode;
 
@@ -94,7 +96,8 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
     if args.auto_migrate {
         station_store::migrate(&pool).await?;
     }
-    station_store::seed_default_project(&pool).await?;
+    // No global seed: an account's "Main" comes into being with the account,
+    // on its first authenticated request.
 
     let scheduler = station_srs::Scheduler::fsrs6(args.desired_retention)?;
 

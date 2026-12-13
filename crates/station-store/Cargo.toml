@@ -28,5 +28,11 @@ tokio = { workspace = true, features = ["rt"] }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["serde"] }
 
+[dev-dependencies]
+# The owner and cache tests are async and need a database; the database
+# itself is `just test-db`'s business.
+tokio = { workspace = true, features = ["macros", "rt"] }
+uuid = { workspace = true, features = ["v4"] }
+
 [lints]
 workspace = true

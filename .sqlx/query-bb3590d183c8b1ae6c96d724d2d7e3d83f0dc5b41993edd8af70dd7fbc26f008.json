@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.dump_id, s.position, s.text\n           FROM sentences s\n           JOIN dumps d ON d.id = s.dump_id\n           JOIN projects p ON p.id = d.project_id\n           WHERE d.project_id = $1 AND p.owner_id = $2\n           ORDER BY d.created_at DESC, s.position ASC LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sentences",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "dump_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sentences",
+            "name": "dump_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sentences",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sentences",
+            "name": "text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bb3590d183c8b1ae6c96d724d2d7e3d83f0dc5b41993edd8af70dd7fbc26f008"
+}

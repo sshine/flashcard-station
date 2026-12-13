@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT hanzi, pinyin, gloss, char_class, hsk_level\n           FROM dictionary_cache WHERE folded = $1 LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "dictionary_cache",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "dictionary_cache",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "dictionary_cache",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "char_class",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "dictionary_cache",
+            "name": "char_class"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "dictionary_cache",
+            "name": "hsk_level"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "914a60de992c1de7d593e7c94afa1dc60a8bc111843ef99c7057554dd7a223cd"
+}

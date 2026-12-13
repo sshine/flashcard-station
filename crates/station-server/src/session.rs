@@ -1,10 +1,12 @@
 //! The session cookie, signed rather than stored: the cookie's value is an
-//! expiry and a random id, with an HMAC of both appended, so the stateless
-//! service can tell a minted cookie from an invented one without holding any
-//! session state of its own.
+//! expiry, a random id and the identity provider's subject, with an HMAC of
+//! all three appended, so the stateless service can tell a minted cookie from
+//! an invented one without holding any session state of its own.
 //!
-//! One signing key, one user, no logout-everywhere. The day this grows a
-//! second user is the day this design retires.
+//! The subject is what makes the cookie an identity: the guard resolves it to
+//! a `users` row on every request. The random id keeps two sessions for the
+//! same subject distinct, and the expiry is the only revocation there is —
+//! clearing the cookie is the logout.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -20,8 +22,8 @@ pub const SESSION_COOKIE: &str = "station_session";
 /// The cookie carrying an OIDC round-trip's state and PKCE verifier.
 pub const LOGIN_COOKIE: &str = "station_login";
 
-/// Mints a session cookie value: `expiry:random-id.signature`.
-pub fn mint(key: &[u8; 32], max_age_days: i64) -> String {
+/// Mints a session cookie value: `expiry:random-id:subject.signature`.
+pub fn mint(key: &[u8; 32], max_age_days: i64, subject: &str) -> String {
     let expiry = (Utc::now() + Duration::days(max_age_days)).timestamp();
     let mut random = [0u8; 16];
     // getrandom fails only where a platform has no entropy source, which is
@@ -29,36 +31,37 @@ pub fn mint(key: &[u8; 32], max_age_days: i64) -> String {
     // the signature still gates what a forger can do with it.
     let _ = getrandom::fill(&mut random);
     let id = URL_SAFE_NO_PAD.encode(random);
-    let body = format!("{expiry}:{id}");
+    let body = format!("{expiry}:{id}:{subject}");
     format!("{body}.{}", signature(key, &body))
 }
 
 /// Tells a minted cookie from an invented one, and an unexpired one from a
-/// stale one. The body is `expiry:id`, and a cookie past its expiry is one
-/// the browser should have dropped already; this check does not honor what
-/// a browser or a proxy might have kept.
-pub fn verify(key: &[u8; 32], value: &str) -> bool {
-    let Some((body, given)) = value.rsplit_once('.') else {
-        return false;
-    };
-    let Some(tag) = unhex(given) else {
-        return false;
-    };
-    let Some((expiry, _)) = body.split_once(':') else {
-        return false;
-    };
-    let Ok(expiry) = expiry.parse::<i64>() else {
-        return false;
-    };
+/// stale one, answering with the subject it carries.
+///
+/// The body is `expiry:id:subject`; a cookie past its expiry is one the
+/// browser should have dropped already, and this check does not honor what a
+/// browser or a proxy might have kept. Only the signature is compared in
+/// constant time; the subject is not a secret from the holder of the cookie.
+pub fn verify(key: &[u8; 32], value: &str) -> Option<String> {
+    let (body, given) = value.rsplit_once('.')?;
+    let tag = unhex(given)?;
+    let mut parts = body.splitn(3, ':');
+    let expiry = parts.next()?.parse::<i64>().ok()?;
+    let id = parts.next()?;
+    let subject = parts.next()?;
+    if id.is_empty() || subject.is_empty() {
+        return None;
+    }
     if Utc::now().timestamp() >= expiry {
-        return false;
+        return None;
     }
     let Ok(mut mac) = <HmacSha256 as Mac>::new_from_slice(key) else {
-        return false;
+        return None;
     };
     mac.update(body.as_bytes());
     // verify_slice compares in constant time.
-    mac.verify_slice(&tag).is_ok()
+    mac.verify_slice(&tag).ok()?;
+    Some(subject.to_owned())
 }
 
 /// An HMAC of `body`, hex-encoded: no timing side channel, because
@@ -101,36 +104,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_minted_cookie_verifies() {
+    fn a_minted_cookie_verifies_and_names_its_subject() {
         let key = [7u8; 32];
-        let value = mint(&key, 30);
-        assert!(verify(&key, &value));
+        let value = mint(&key, 30, "user-42");
+        assert_eq!(verify(&key, &value).as_deref(), Some("user-42"));
     }
 
     #[test]
     fn a_cookie_signed_with_another_key_does_not() {
-        let value = mint(&[7u8; 32], 30);
-        assert!(!verify(&[8u8; 32], &value));
+        let value = mint(&[7u8; 32], 30, "user-42");
+        assert!(verify(&[8u8; 32], &value).is_none());
     }
 
     #[test]
     fn a_hand_edited_cookie_does_not() {
         let key = [7u8; 32];
-        let value = mint(&key, 30);
+        let value = mint(&key, 30, "user-42");
         let forged = value.replace('0', "f");
         assert_ne!(value, forged);
-        assert!(!verify(&key, &forged));
+        assert!(verify(&key, &forged).is_none());
+    }
+
+    /// Rewriting the subject while keeping the signature is the attack the
+    /// signature exists to stop: a user could otherwise claim any account.
+    #[test]
+    fn a_rewritten_subject_does_not() {
+        let key = [7u8; 32];
+        let value = mint(&key, 30, "user-42");
+        let rewritten = value.replace("user-42", "user-43");
+        assert!(verify(&key, &rewritten).is_none());
     }
 
     #[test]
     fn no_signature_is_no_cookie() {
-        assert!(!verify(&[7u8; 32], "1893452400:somebody"));
+        assert!(verify(&[7u8; 32], "1893452400:somebody:user-42").is_none());
+    }
+
+    /// The old two-part body is not a session any more, and there is no
+    /// subject in it to resolve.
+    #[test]
+    fn a_body_without_a_subject_does_not() {
+        let key = [7u8; 32];
+        let body = "1893452400000:random";
+        let value = format!("{body}.{}", signature(&key, body));
+        assert!(verify(&key, &value).is_none());
     }
 
     #[test]
     fn a_stale_cookie_does_not_verify() {
         let key = [7u8; 32];
-        let stale = mint(&key, -1);
-        assert!(!verify(&key, &stale));
+        let stale = mint(&key, -1, "user-42");
+        assert!(verify(&key, &stale).is_none());
     }
 }

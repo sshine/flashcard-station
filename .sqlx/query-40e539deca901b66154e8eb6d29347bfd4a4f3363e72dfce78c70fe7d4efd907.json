@@ -1,0 +1,221 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,\n                  j.enriched, j.note, j.error, j.created_at,\n                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id\n           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id\n           WHERE j.project_id = $1 AND p.owner_id = $2 AND j.status IN ('queued', 'running')\n           ORDER BY j.created_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "project_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "phase",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "phase"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sentences",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "sentences"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "words",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "words"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "new_words",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "new_words"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "enriched",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "enriched"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "sliced_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "sliced_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "indexed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "indexed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "enriched_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "enriched_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "dump_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "ingest_jobs",
+            "name": "dump_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "40e539deca901b66154e8eb6d29347bfd4a4f3363e72dfce78c70fe7d4efd907"
+}

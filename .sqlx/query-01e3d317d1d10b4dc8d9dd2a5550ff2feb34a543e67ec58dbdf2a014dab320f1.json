@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.hsk_level, COUNT(DISTINCT o.word_id) AS \"words!\"\n           FROM word_occurrences o\n           JOIN words w ON w.id = o.word_id\n           JOIN projects p ON p.id = o.project_id\n           WHERE o.project_id = $1 AND p.owner_id = $2\n           GROUP BY w.hsk_level ORDER BY w.hsk_level ASC NULLS LAST",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "words!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "01e3d317d1d10b4dc8d9dd2a5550ff2feb34a543e67ec58dbdf2a014dab320f1"
+}

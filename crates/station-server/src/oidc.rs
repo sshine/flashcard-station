@@ -189,18 +189,32 @@ pub async fn callback(
         .await
         .map_err(ApiError::internal)?;
 
-    if userinfo
+    let subject = userinfo
         .get("sub")
         .and_then(serde_json::Value::as_str)
-        .is_none()
-    {
-        return Err(ApiError::bad_request("the provider returned no subject"));
-    }
+        .ok_or_else(|| ApiError::bad_request("the provider returned no subject"))?
+        .to_owned();
+    // The profile the provider vouches for now; a later login refreshes it.
+    // Empty strings become no claim, so a scope that returned nothing does
+    // not store a blank name.
+    let claim = |field: &str| {
+        userinfo
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
+    // First login creates the account, adopts the pre-migration archive and
+    // its "Main"; every login after that is a profile refresh.
+    let user = station_store::sign_in(&state.pool, &subject, claim("email"), claim("name")).await?;
 
     let jar = jar
         .remove(plain_cookie(session::LOGIN_COOKIE, String::new(), 0, true))
         .add(session_cookie(
-            session::mint(&state.config.session_key, state.config.session_max_age_days),
+            session::mint(
+                &state.config.session_key,
+                state.config.session_max_age_days,
+                &user.subject,
+            ),
             state.config.session_max_age_days,
             state.config.insecure_cookies,
         ));

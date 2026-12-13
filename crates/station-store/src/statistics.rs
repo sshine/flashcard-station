@@ -45,17 +45,32 @@ pub struct Statistics {
     pub streak: Streak,
 }
 
-/// Everything the statistics page shows, in one snapshot.
-pub async fn statistics(pool: &PgPool, now: DateTime<Utc>) -> Result<Statistics, StoreError> {
+/// Everything the statistics page shows, in one snapshot, counted over the
+/// caller's own projects and nothing else.
+pub async fn statistics(
+    pool: &PgPool,
+    owner_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<Statistics, StoreError> {
     let totals = sqlx::query_as!(
         Totals,
         r#"SELECT
-             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o) AS "words!",
-             (SELECT COUNT(DISTINCT c.word_id) FROM cards c) AS "trained!",
-             (SELECT COUNT(*) FROM cards c) AS "cards!",
-             (SELECT COUNT(*) FROM cards c WHERE c.due <= $1) AS "due!",
-             (SELECT COUNT(*) FROM reviews r) AS "reviews!""#,
-        now
+             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o
+              JOIN projects p ON p.id = o.project_id
+              WHERE p.owner_id = $2) AS "words!",
+             (SELECT COUNT(DISTINCT c.word_id) FROM cards c
+              JOIN projects p ON p.id = c.project_id
+              WHERE p.owner_id = $2) AS "trained!",
+             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
+              WHERE p.owner_id = $2) AS "cards!",
+             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
+              WHERE p.owner_id = $2 AND c.due <= $1) AS "due!",
+             (SELECT COUNT(*) FROM reviews r
+              JOIN cards c ON c.id = r.card_id
+              JOIN projects p ON p.id = c.project_id
+              WHERE p.owner_id = $2) AS "reviews!""#,
+        now,
+        owner_id
     )
     .fetch_one(pool)
     .await?;
@@ -72,7 +87,8 @@ pub async fn statistics(pool: &PgPool, now: DateTime<Utc>) -> Result<Statistics,
               WHERE NOT EXISTS (SELECT 1 FROM cards c
                                 WHERE c.project_id = p.id AND c.word_id = w.word_id)
              ) AS "unencountered!"
-           FROM projects p ORDER BY p.name"#
+           FROM projects p WHERE p.owner_id = $1 ORDER BY p.name"#,
+        owner_id
     )
     .fetch_all(pool)
     .await?;
@@ -86,10 +102,15 @@ pub async fn statistics(pool: &PgPool, now: DateTime<Utc>) -> Result<Statistics,
                     date_trunc('day', $1::timestamptz),
                     interval '1 day') AS d
            LEFT JOIN (
-                SELECT date_trunc('day', reviewed_at) AS day, COUNT(*) AS n
-                FROM reviews GROUP BY 1) r ON r.day = d
+                SELECT date_trunc('day', r.reviewed_at) AS day, COUNT(*) AS n
+                FROM reviews r
+                JOIN cards c ON c.id = r.card_id
+                JOIN projects p ON p.id = c.project_id
+                WHERE p.owner_id = $2
+                GROUP BY 1) r ON r.day = d
            ORDER BY d"#,
-        now
+        now,
+        owner_id
     )
     .fetch_all(pool)
     .await?;

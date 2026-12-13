@@ -33,18 +33,23 @@ pub struct ReviewOutcome {
 /// pinyin and gloss, not just the hanzi the front shows.
 pub async fn due_cards(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     now: DateTime<Utc>,
     limit: i64,
 ) -> Result<Vec<WordWithCard>, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let cards = sqlx::query_as!(
         WordWithCard,
         r#"SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
                   c.id AS card_id, c.stability, c.difficulty
-           FROM cards c JOIN words w ON w.id = c.word_id
-           WHERE c.project_id = $1 AND c.due <= $2
-           ORDER BY c.due ASC LIMIT $3"#,
+           FROM cards c
+           JOIN words w ON w.id = c.word_id
+           JOIN projects p ON p.id = c.project_id
+           WHERE c.project_id = $1 AND p.owner_id = $2 AND c.due <= $3
+           ORDER BY c.due ASC LIMIT $4"#,
         project_id,
+        owner_id,
         now,
         limit
     )
@@ -60,20 +65,25 @@ pub async fn due_cards(
 /// flood the deck with its whole vocabulary.
 pub async fn new_words(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     limit: i64,
 ) -> Result<Vec<WordWithCard>, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let words = sqlx::query_as!(
         WordWithCard,
         r#"SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
                   NULL::uuid AS card_id, NULL::float8 AS stability, NULL::float8 AS difficulty
            FROM words w
-           WHERE EXISTS (SELECT 1 FROM word_occurrences o
-                         WHERE o.project_id = $1 AND o.word_id = w.id)
+           JOIN projects p ON p.id = $1 AND p.owner_id = $2
+           WHERE w.owner_id = p.owner_id
+             AND EXISTS (SELECT 1 FROM word_occurrences o
+                         WHERE o.project_id = p.id AND o.word_id = w.id)
              AND NOT EXISTS (SELECT 1 FROM cards c
-                              WHERE c.project_id = $1 AND c.word_id = w.id)
-           ORDER BY w.created_at ASC LIMIT $2"#,
+                              WHERE c.project_id = p.id AND c.word_id = w.id)
+           ORDER BY w.created_at ASC LIMIT $3"#,
         project_id,
+        owner_id,
         limit
     )
     .fetch_all(pool)
@@ -88,12 +98,27 @@ pub async fn new_words(
 /// elapsed. Both branches write the card and log the review in one commit.
 pub async fn review_word(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     word_id: Uuid,
     rating: Rating,
     now: DateTime<Utc>,
     scheduler: &Scheduler,
 ) -> Result<ReviewOutcome, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
+    // A word from another owner's dictionary is not a word of this project,
+    // even if a stale card somehow named it: refuse before the card write.
+    let word_owned = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM words WHERE id = $1 AND owner_id = $2)
+           AS "exists!""#,
+        word_id,
+        owner_id
+    )
+    .fetch_one(pool)
+    .await?;
+    if !word_owned {
+        return Err(StoreError::NoWord(word_id));
+    }
     let mut tx = pool.begin().await?;
     let card = sqlx::query_as!(
         Card,
@@ -213,20 +238,26 @@ pub struct TrainingStats {
 /// Project-level counts, as the front page and the ingest report quote them.
 pub async fn stats(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<TrainingStats, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let stats = sqlx::query_as!(
         TrainingStats,
         r#"SELECT
              (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o
-              WHERE o.project_id = $1) AS "words!",
-             (SELECT COUNT(*) FROM cards c WHERE c.project_id = $1) AS "cards!",
-             (SELECT COUNT(*) FROM cards c
-              WHERE c.project_id = $1 AND c.due <= $2) AS "due!",
+              JOIN projects p ON p.id = o.project_id
+              WHERE o.project_id = $1 AND p.owner_id = $2) AS "words!",
+             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
+              WHERE c.project_id = $1 AND p.owner_id = $2) AS "cards!",
+             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id
+              WHERE c.project_id = $1 AND p.owner_id = $2 AND c.due <= $3) AS "due!",
              (SELECT COUNT(*) FROM reviews r JOIN cards c ON c.id = r.card_id
-              WHERE c.project_id = $1) AS "reviews!""#,
+              JOIN projects p ON p.id = c.project_id
+              WHERE c.project_id = $1 AND p.owner_id = $2) AS "reviews!""#,
         project_id,
+        owner_id,
         now
     )
     .fetch_one(pool)

@@ -2,13 +2,19 @@
 //!
 //! One place for the vocabulary archive's shape, so the phases that write it
 //! (pipeline) and the screens that read it (server) agree by construction: a
-//! project owns dumps, a dump owns sentences, words are a dictionary shared
-//! across projects, and a word's occurrences trace it back to the sentence and
+//! user owns projects and dictionary entries, a project owns dumps, a dump
+//! owns sentences, and a word's occurrences trace it back to the sentence and
 //! dump it came from. Cards carry the FSRS memory state, reviews log history.
+//!
+//! Ownership is enforced here, not in the handlers: every query that reads or
+//! writes an owned row filters on `projects.owner_id` or `words.owner_id`. An
+//! id that belongs to somebody else is answered as missing, so the API cannot
+//! be used to probe which ids exist.
 //!
 //! Every query here is compile-time checked against the committed `.sqlx/`
 //! cache; `just sqlx-prepare` is the only thing that regenerates it.
 
+mod cache;
 mod dictionary;
 mod error;
 mod ingest;
@@ -19,7 +25,9 @@ mod script;
 mod statistics;
 mod training;
 mod tutor;
+mod users;
 
+pub use cache::{CachedWord, cache_word, cached_word};
 pub use dictionary::{DictionaryWord, Load, load, words_of_dump, words_of_project};
 pub use error::StoreError;
 pub use ingest::{
@@ -28,18 +36,21 @@ pub use ingest::{
 };
 pub use jobs::{
     Job, active_job, cancel, cancel_requested, cancelled, claim, enqueue, enriched, failed,
-    finished, indexed, job, jobs_for_project, recent_jobs, recover, sliced,
+    finished, indexed, job, jobs_for_project, project_owner, recent_jobs, recover, sliced,
 };
 pub use model::{Card, Dump, IngestCounts, Project, Review, Sentence, Word, WordWithCard};
 pub use projects::{
-    DEFAULT_PROJECT_NAME, create_project, delete_project, list_projects, project_by_id,
-    project_by_name, rename_project,
+    DEFAULT_PROJECT_NAME, create_project, delete_project, ensure_project, list_projects,
+    project_by_id, project_by_name, rename_project,
 };
 pub use script::lookup_key;
+pub use statistics::{Day, ProjectStats, Statistics, Streak, Totals, statistics};
 pub use training::{ReviewOutcome, TrainingStats, due_cards, new_words, review_word, stats};
 pub use tutor::{
     HskBucket, hsk_histogram, project_sentences, project_words, sentence_count, word_count,
 };
+pub use users::LEGACY_SUBJECT;
+pub use users::{User, resolve_user, sign_in, user_by_subject};
 
 use sqlx::postgres::PgPoolOptions;
 
@@ -65,14 +76,18 @@ pub async fn migrate(pool: &Pool) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Ensures the default project exists, so a fresh database still offers the
-/// one project every screen assumes.
-pub async fn seed_default_project(pool: &Pool) -> Result<Project, StoreError> {
+/// Ensures one owner has the default project, so every screen that assumes a
+/// project has one to open. Two logins do not make two "Main"s.
+pub async fn seed_default_project(
+    pool: &Pool,
+    owner_id: uuid::Uuid,
+) -> Result<Project, StoreError> {
     let project = sqlx::query_as!(
         Project,
-        r#"INSERT INTO projects (name) VALUES ($1)
-           ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
-           RETURNING id, name, created_at"#,
+        r#"INSERT INTO projects (owner_id, name) VALUES ($1, $2)
+           ON CONFLICT (owner_id, name) DO UPDATE SET name = EXCLUDED.name
+           RETURNING id, owner_id, name, created_at"#,
+        owner_id,
         DEFAULT_PROJECT_NAME
     )
     .fetch_one(pool)
@@ -87,4 +102,3 @@ pub async fn ready(pool: &Pool) -> Result<(), StoreError> {
         .await?;
     Ok(())
 }
-pub use statistics::{Day, ProjectStats, Statistics, Streak, Totals, statistics};

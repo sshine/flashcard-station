@@ -29,20 +29,28 @@ pub struct Job {
     pub dump_id: Option<Uuid>,
 }
 
-/// Queues a paste and hands back the job to watch.
-pub async fn enqueue(pool: &PgPool, project_id: Uuid, text: &str) -> Result<Job, StoreError> {
+/// Queues a paste and hands back the job to watch. The project must belong to
+/// the caller; another owner's id is answered as a missing project.
+pub async fn enqueue(
+    pool: &PgPool,
+    owner_id: Uuid,
+    project_id: Uuid,
+    text: &str,
+) -> Result<Job, StoreError> {
     let job = sqlx::query_as!(
         Job,
         r#"INSERT INTO ingest_jobs (project_id, text)
-           VALUES ($1, $2)
+           SELECT p.id, $3 FROM projects p WHERE p.id = $1 AND p.owner_id = $2
            RETURNING id, project_id, status, phase, sentences, words, new_words,
                      enriched, note, error, created_at,
                      started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id"#,
         project_id,
+        owner_id,
         text
     )
-    .fetch_one(pool)
-    .await?;
+    .fetch_optional(pool)
+    .await?
+    .ok_or(StoreError::NoProjectById(project_id))?;
     Ok(job)
 }
 
@@ -89,33 +97,51 @@ pub async fn claim(pool: &PgPool) -> Result<Option<(Job, String)>, StoreError> {
     }))
 }
 
-/// A job by id, for a screen that is following or rejoining one.
-pub async fn job(pool: &PgPool, id: Uuid) -> Result<Option<Job>, StoreError> {
+/// A job by id, for a screen that is following or rejoining one. The job's
+/// project must be the caller's.
+pub async fn job(pool: &PgPool, owner_id: Uuid, id: Uuid) -> Result<Option<Job>, StoreError> {
     let job = sqlx::query_as!(
         Job,
-        r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error, created_at,
-                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
-           FROM ingest_jobs WHERE id = $1"#,
-        id
+        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+                  j.enriched, j.note, j.error, j.created_at,
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           WHERE j.id = $1 AND p.owner_id = $2"#,
+        id,
+        owner_id
     )
     .fetch_optional(pool)
     .await?;
     Ok(job)
 }
 
+/// The owner of a job's project. The worker claimed the job and uses this to
+/// file the dump's words into the right dictionary.
+pub async fn project_owner(pool: &PgPool, project_id: Uuid) -> Result<Option<Uuid>, StoreError> {
+    let owner = sqlx::query_scalar!("SELECT owner_id FROM projects WHERE id = $1", project_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(owner)
+}
+
 /// The newest job of a project that is still in flight, so a reloaded screen
 /// can rejoin the work instead of starting another paste.
-pub async fn active_job(pool: &PgPool, project_id: Uuid) -> Result<Option<Job>, StoreError> {
+pub async fn active_job(
+    pool: &PgPool,
+    owner_id: Uuid,
+    project_id: Uuid,
+) -> Result<Option<Job>, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let job = sqlx::query_as!(
         Job,
-        r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error, created_at,
-                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
-           FROM ingest_jobs
-           WHERE project_id = $1 AND status IN ('queued', 'running')
-           ORDER BY created_at DESC LIMIT 1"#,
-        project_id
+        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+                  j.enriched, j.note, j.error, j.created_at,
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           WHERE j.project_id = $1 AND p.owner_id = $2 AND j.status IN ('queued', 'running')
+           ORDER BY j.created_at DESC LIMIT 1"#,
+        project_id,
+        owner_id
     )
     .fetch_optional(pool)
     .await?;
@@ -126,18 +152,21 @@ pub async fn active_job(pool: &PgPool, project_id: Uuid) -> Result<Option<Job>, 
 /// lists so a finished job does not have to live in the active slot.
 pub async fn jobs_for_project(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     limit: i64,
 ) -> Result<Vec<Job>, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let jobs = sqlx::query_as!(
         Job,
-        r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error, created_at,
-                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
-           FROM ingest_jobs
-           WHERE project_id = $1
-           ORDER BY created_at DESC LIMIT $2"#,
+        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+                  j.enriched, j.note, j.error, j.created_at,
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           WHERE j.project_id = $1 AND p.owner_id = $2
+           ORDER BY j.created_at DESC LIMIT $3"#,
         project_id,
+        owner_id,
         limit
     )
     .fetch_all(pool)
@@ -222,17 +251,24 @@ pub async fn failed(pool: &PgPool, id: Uuid, error: &str) -> Result<(), StoreErr
     Ok(())
 }
 
-/// Asked to stop, as the screen's cancel button does.
-pub async fn cancel(pool: &PgPool, id: Uuid) -> Result<(), StoreError> {
-    sqlx::query!(
+/// Asked to stop, as the screen's cancel button does. Only the project's
+/// owner can cancel it.
+pub async fn cancel(pool: &PgPool, owner_id: Uuid, id: Uuid) -> Result<(), StoreError> {
+    let cancelled = sqlx::query!(
         r#"UPDATE ingest_jobs
            SET cancel_requested = true, updated_at = now(),
                status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE status END
-           WHERE id = $1"#,
-        id
+           WHERE id = $1
+             AND project_id IN (SELECT id FROM projects WHERE owner_id = $2)"#,
+        id,
+        owner_id
     )
     .execute(pool)
-    .await?;
+    .await?
+    .rows_affected();
+    if cancelled == 0 {
+        return Err(StoreError::NoJob(id));
+    }
     Ok(())
 }
 
@@ -271,22 +307,32 @@ pub async fn recover(pool: &PgPool) -> Result<u64, StoreError> {
     Ok(recovered.rows_affected())
 }
 
-/// The newest jobs across every project, each with the name of the project
-/// it went into: the paste screen's widget and the global loads list.
-pub async fn recent_jobs(pool: &PgPool, limit: i64) -> Result<Vec<(Job, String)>, StoreError> {
+/// The newest jobs across the caller's projects, each with the name of the
+/// project it went into: the paste screen's widget and the global loads list.
+pub async fn recent_jobs(
+    pool: &PgPool,
+    owner_id: Uuid,
+    limit: i64,
+) -> Result<Vec<(Job, String)>, StoreError> {
     let jobs = sqlx::query_as!(
         Job,
-        r#"SELECT id, project_id, status, phase, sentences, words, new_words,
-                  enriched, note, error, created_at,
-                  started_at, sliced_at, indexed_at, enriched_at, finished_at, dump_id
-           FROM ingest_jobs ORDER BY created_at DESC LIMIT $1"#,
-        limit
+        r#"SELECT j.id, j.project_id, j.status, j.phase, j.sentences, j.words, j.new_words,
+                  j.enriched, j.note, j.error, j.created_at,
+                  j.started_at, j.sliced_at, j.indexed_at, j.enriched_at, j.finished_at, j.dump_id
+           FROM ingest_jobs j JOIN projects p ON p.id = j.project_id
+           WHERE p.owner_id = $2
+           ORDER BY j.created_at DESC LIMIT $1"#,
+        limit,
+        owner_id
     )
     .fetch_all(pool)
     .await?;
-    let projects = sqlx::query!("SELECT id, name FROM projects")
-        .fetch_all(pool)
-        .await?;
+    let projects = sqlx::query!(
+        "SELECT id, name FROM projects WHERE owner_id = $1",
+        owner_id
+    )
+    .fetch_all(pool)
+    .await?;
     Ok(jobs
         .into_iter()
         .map(|job| {

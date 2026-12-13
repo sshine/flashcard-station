@@ -3,7 +3,8 @@
 //!
 //! These feed the dynamically generated conversational-partner prompt, which
 //! is why they return plain rows rather than training state: an LLM visiting
-//! the page wants material, not a spaced-repetition schedule.
+//! the page wants material, not a spaced-repetition schedule. Every query is
+//! scoped to the signed-in owner, because these pages are no longer public.
 
 use uuid::Uuid;
 
@@ -12,11 +13,18 @@ use crate::model::{Sentence, Word};
 use sqlx::PgPool;
 
 /// How many distinct words a project has harvested.
-pub async fn word_count(pool: &PgPool, project_id: Uuid) -> Result<i64, StoreError> {
+pub async fn word_count(
+    pool: &PgPool,
+    owner_id: Uuid,
+    project_id: Uuid,
+) -> Result<i64, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(DISTINCT o.word_id) AS "count!" FROM word_occurrences o
-           WHERE o.project_id = $1"#,
-        project_id
+           JOIN projects p ON p.id = o.project_id
+           WHERE o.project_id = $1 AND p.owner_id = $2"#,
+        project_id,
+        owner_id
     )
     .fetch_one(pool)
     .await?;
@@ -24,11 +32,19 @@ pub async fn word_count(pool: &PgPool, project_id: Uuid) -> Result<i64, StoreErr
 }
 
 /// How many sentence lines a project holds.
-pub async fn sentence_count(pool: &PgPool, project_id: Uuid) -> Result<i64, StoreError> {
+pub async fn sentence_count(
+    pool: &PgPool,
+    owner_id: Uuid,
+    project_id: Uuid,
+) -> Result<i64, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "count!" FROM sentences s
-           JOIN dumps d ON d.id = s.dump_id WHERE d.project_id = $1"#,
-        project_id
+           JOIN dumps d ON d.id = s.dump_id
+           JOIN projects p ON p.id = d.project_id
+           WHERE d.project_id = $1 AND p.owner_id = $2"#,
+        project_id,
+        owner_id
     )
     .fetch_one(pool)
     .await?;
@@ -42,16 +58,21 @@ pub async fn sentence_count(pool: &PgPool, project_id: Uuid) -> Result<i64, Stor
 /// to use a word should also be told what it means.
 pub async fn project_words(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     limit: i64,
 ) -> Result<Vec<Word>, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let words = sqlx::query_as!(
         Word,
         r#"SELECT DISTINCT w.id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level
-           FROM word_occurrences o JOIN words w ON w.id = o.word_id
-           WHERE o.project_id = $1 AND w.pinyin IS NOT NULL
-           ORDER BY w.hsk_level ASC NULLS LAST, w.hanzi ASC LIMIT $2"#,
+           FROM word_occurrences o
+           JOIN words w ON w.id = o.word_id
+           JOIN projects p ON p.id = o.project_id
+           WHERE o.project_id = $1 AND p.owner_id = $2 AND w.pinyin IS NOT NULL
+           ORDER BY w.hsk_level ASC NULLS LAST, w.hanzi ASC LIMIT $3"#,
         project_id,
+        owner_id,
         limit
     )
     .fetch_all(pool)
@@ -62,16 +83,21 @@ pub async fn project_words(
 /// A project's sentences, the most recent dump first, lines in order.
 pub async fn project_sentences(
     pool: &PgPool,
+    owner_id: Uuid,
     project_id: Uuid,
     limit: i64,
 ) -> Result<Vec<Sentence>, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let sentences = sqlx::query_as!(
         Sentence,
         r#"SELECT s.id, s.dump_id, s.position, s.text
-           FROM sentences s JOIN dumps d ON d.id = s.dump_id
-           WHERE d.project_id = $1
-           ORDER BY d.created_at DESC, s.position ASC LIMIT $2"#,
+           FROM sentences s
+           JOIN dumps d ON d.id = s.dump_id
+           JOIN projects p ON p.id = d.project_id
+           WHERE d.project_id = $1 AND p.owner_id = $2
+           ORDER BY d.created_at DESC, s.position ASC LIMIT $3"#,
         project_id,
+        owner_id,
         limit
     )
     .fetch_all(pool)
@@ -91,14 +117,22 @@ pub struct HskBucket {
 ///
 /// What the tutor prompt infers a level from, when the student has not said
 /// one: teach at the level the material mostly lives.
-pub async fn hsk_histogram(pool: &PgPool, project_id: Uuid) -> Result<Vec<HskBucket>, StoreError> {
+pub async fn hsk_histogram(
+    pool: &PgPool,
+    owner_id: Uuid,
+    project_id: Uuid,
+) -> Result<Vec<HskBucket>, StoreError> {
+    crate::ensure_project(pool, owner_id, project_id).await?;
     let buckets = sqlx::query_as!(
         HskBucket,
         r#"SELECT w.hsk_level, COUNT(DISTINCT o.word_id) AS "words!"
-           FROM word_occurrences o JOIN words w ON w.id = o.word_id
-           WHERE o.project_id = $1
+           FROM word_occurrences o
+           JOIN words w ON w.id = o.word_id
+           JOIN projects p ON p.id = o.project_id
+           WHERE o.project_id = $1 AND p.owner_id = $2
            GROUP BY w.hsk_level ORDER BY w.hsk_level ASC NULLS LAST"#,
-        project_id
+        project_id,
+        owner_id
     )
     .fetch_all(pool)
     .await?;

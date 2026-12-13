@@ -1,8 +1,10 @@
 //! The JSON API: projects, the training queue, a review, and the paste that
 //! queues a pipeline run.
 //!
-//! Everything here sits behind the session guard; the agent pages and the
-//! front page are what the public sees.
+//! Everything here sits behind the session guard; the front page is what the
+//! public sees. Each handler takes the guard's [`CurrentUser`] and passes its
+//! id to the store as the owner — the client never names an owner, and an id
+//! that belongs to somebody else is answered as missing.
 
 use axum::{
     Json, Router,
@@ -13,7 +15,10 @@ use chrono::Utc;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{error::ApiError, state::AppState};
+use crate::{
+    error::ApiError,
+    state::{AppState, CurrentUser},
+};
 use station_srs::Rating;
 
 /// Every route under `/api`.
@@ -39,8 +44,11 @@ pub fn router() -> Router<AppState> {
 
 async fn list_projects(
     State(state): State<AppState>,
+    user: CurrentUser,
 ) -> Result<Json<Vec<station_store::Project>>, ApiError> {
-    Ok(Json(station_store::list_projects(&state.pool).await?))
+    Ok(Json(
+        station_store::list_projects(&state.pool, user.id).await?,
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -50,13 +58,14 @@ struct CreateProject {
 
 async fn create_project(
     State(state): State<AppState>,
+    user: CurrentUser,
     Json(request): Json<CreateProject>,
 ) -> Result<(axum::http::StatusCode, Json<station_store::Project>), ApiError> {
     let name = request.name.trim().to_owned();
     if name.is_empty() {
         return Err(ApiError::bad_request("a project needs a name"));
     }
-    let project = station_store::create_project(&state.pool, &name).await?;
+    let project = station_store::create_project(&state.pool, user.id, &name).await?;
     Ok((axum::http::StatusCode::CREATED, Json(project)))
 }
 
@@ -67,6 +76,7 @@ struct RenameProject {
 
 async fn rename_project(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
     Json(request): Json<RenameProject>,
 ) -> Result<Json<station_store::Project>, ApiError> {
@@ -75,15 +85,16 @@ async fn rename_project(
         return Err(ApiError::bad_request("a project needs a name"));
     }
     Ok(Json(
-        station_store::rename_project(&state.pool, id, &name).await?,
+        station_store::rename_project(&state.pool, user.id, id, &name).await?,
     ))
 }
 
 async fn delete_project(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<axum::http::StatusCode, ApiError> {
-    station_store::delete_project(&state.pool, id).await?;
+    station_store::delete_project(&state.pool, user.id, id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
@@ -104,6 +115,7 @@ struct QueueRequest {
 
 async fn queue(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(project_id): Path<Uuid>,
     Query(request): Query<QueueRequest>,
 ) -> Result<Json<Queue>, ApiError> {
@@ -114,10 +126,10 @@ async fn queue(
         .size
         .unwrap_or(state.config.max_due_cards + state.config.max_new_cards)
         .clamp(1, 100);
-    let due = station_store::due_cards(&state.pool, project_id, now, size).await?;
+    let due = station_store::due_cards(&state.pool, user.id, project_id, now, size).await?;
     let room = (size - due.len() as i64).max(0);
-    let new = station_store::new_words(&state.pool, project_id, room).await?;
-    let stats = station_store::stats(&state.pool, project_id, now).await?;
+    let new = station_store::new_words(&state.pool, user.id, project_id, room).await?;
+    let stats = station_store::stats(&state.pool, user.id, project_id, now).await?;
     Ok(Json(Queue { due, new, stats }))
 }
 
@@ -134,6 +146,7 @@ struct IngestRequest {
 /// instead of pasting again.
 async fn ingest(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(project_id): Path<Uuid>,
     Json(request): Json<IngestRequest>,
 ) -> Result<(axum::http::StatusCode, Json<station_store::Job>), ApiError> {
@@ -143,16 +156,17 @@ async fn ingest(
             station_pipeline::MAX_PASTE_CHARS
         )));
     }
-    let job = station_store::enqueue(&state.pool, project_id, &request.text).await?;
+    let job = station_store::enqueue(&state.pool, user.id, project_id, &request.text).await?;
     Ok((axum::http::StatusCode::ACCEPTED, Json(job)))
 }
 
 /// `GET /api/jobs/{id}`: what the paste screen polls.
 async fn get_job(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<Json<station_store::Job>, ApiError> {
-    station_store::job(&state.pool, id)
+    station_store::job(&state.pool, user.id, id)
         .await?
         .map(Json)
         .ok_or_else(|| ApiError::not_found("no such job"))
@@ -162,9 +176,10 @@ async fn get_job(
 /// worker notices within half a second and drops the work in flight.
 async fn cancel_job(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(id): Path<Uuid>,
 ) -> Result<axum::http::StatusCode, ApiError> {
-    station_store::cancel(&state.pool, id).await?;
+    station_store::cancel(&state.pool, user.id, id).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
@@ -172,25 +187,27 @@ async fn cancel_job(
 /// when the project still has one in flight.
 async fn active_job(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<Option<station_store::Job>>, ApiError> {
     Ok(Json(
-        station_store::active_job(&state.pool, project_id).await?,
+        station_store::active_job(&state.pool, user.id, project_id).await?,
     ))
 }
 
 /// `GET /api/projects/{id}/jobs`: the project's recent loads, newest first.
 async fn list_jobs(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<Vec<station_store::Job>>, ApiError> {
     Ok(Json(
-        station_store::jobs_for_project(&state.pool, project_id, 20).await?,
+        station_store::jobs_for_project(&state.pool, user.id, project_id, 20).await?,
     ))
 }
 
-/// `GET /api/jobs`: the newest loads across every project, each with the
-/// project it went into.
+/// `GET /api/jobs`: the newest loads across the caller's projects, each with
+/// the project it went into.
 #[derive(serde::Serialize)]
 struct JobView {
     #[serde(flatten)]
@@ -198,8 +215,11 @@ struct JobView {
     project_name: String,
 }
 
-async fn recent_jobs(State(state): State<AppState>) -> Result<Json<Vec<JobView>>, ApiError> {
-    let jobs = station_store::recent_jobs(&state.pool, 50).await?;
+async fn recent_jobs(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<Json<Vec<JobView>>, ApiError> {
+    let jobs = station_store::recent_jobs(&state.pool, user.id, 50).await?;
     Ok(Json(
         jobs.into_iter()
             .map(|(job, project_name)| JobView { job, project_name })
@@ -217,21 +237,23 @@ struct LoadView {
 
 async fn get_load(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(dump_id): Path<Uuid>,
 ) -> Result<Json<LoadView>, ApiError> {
-    let load = station_store::load(&state.pool, dump_id)
+    let load = station_store::load(&state.pool, user.id, dump_id)
         .await?
         .ok_or_else(|| ApiError::not_found("no such load"))?;
-    let words = station_store::words_of_dump(&state.pool, dump_id).await?;
+    let words = station_store::words_of_dump(&state.pool, user.id, dump_id).await?;
     Ok(Json(LoadView { load, words }))
 }
 
-/// `GET /api/stats`: the statistics page's snapshot.
+/// `GET /api/stats`: the statistics page's snapshot, the caller's own.
 async fn statistics(
     State(state): State<AppState>,
+    user: CurrentUser,
 ) -> Result<Json<station_store::Statistics>, ApiError> {
     Ok(Json(
-        station_store::statistics(&state.pool, Utc::now()).await?,
+        station_store::statistics(&state.pool, user.id, Utc::now()).await?,
     ))
 }
 
@@ -244,12 +266,13 @@ struct DictionaryView {
 
 async fn project_dictionary(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(project_id): Path<Uuid>,
 ) -> Result<Json<DictionaryView>, ApiError> {
-    let project = station_store::project_by_id(&state.pool, project_id)
+    let project = station_store::project_by_id(&state.pool, user.id, project_id)
         .await?
         .ok_or_else(|| ApiError::not_found("no such project"))?;
-    let words = station_store::words_of_project(&state.pool, project_id).await?;
+    let words = station_store::words_of_project(&state.pool, user.id, project_id).await?;
     Ok(Json(DictionaryView { project, words }))
 }
 
@@ -264,6 +287,7 @@ struct ReviewRequest {
 /// card's new memory and when it comes back.
 async fn review(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(project_id): Path<Uuid>,
     Json(request): Json<ReviewRequest>,
 ) -> Result<Json<station_store::ReviewOutcome>, ApiError> {
@@ -280,6 +304,7 @@ async fn review(
     };
     let outcome = station_store::review_word(
         &state.pool,
+        user.id,
         project_id,
         request.word_id,
         rating,

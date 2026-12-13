@@ -3,7 +3,45 @@
 
 use std::path::PathBuf;
 
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
 use url::Url;
+use uuid::Uuid;
+
+/// The signed-in account, resolved from the session cookie by the guard and
+/// injected into every guarded request.
+///
+/// Handlers take this and pass `id` to the store as the owner. The client
+/// never names an owner: the only id that decides what a request may touch is
+/// the one the signature covered.
+#[derive(Clone, Debug)]
+pub struct CurrentUser {
+    pub id: Uuid,
+}
+
+impl From<station_store::User> for CurrentUser {
+    fn from(user: station_store::User) -> Self {
+        CurrentUser { id: user.id }
+    }
+}
+
+impl<S> FromRequestParts<S> for CurrentUser
+where
+    S: Send + Sync,
+{
+    type Rejection = crate::error::ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<CurrentUser>()
+            .cloned()
+            .ok_or_else(|| crate::error::ApiError {
+                status: axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                message: "no current user: this route is not behind the session guard".to_owned(),
+            })
+    }
+}
 
 /// The service, as a handler sees it.
 #[derive(Clone)]

@@ -22,7 +22,30 @@ pub fn spawn(pool: station_store::Pool, llm: station_pipeline::Llm) {
         }
         loop {
             match station_store::claim(&pool).await {
-                Ok(Some((job, text))) => run(&pool, &llm, job, text).await,
+                Ok(Some((job, text))) => {
+                    // The job's project names its owner; the dump's words go
+                    // into that person's dictionary, not a shared one.
+                    match station_store::project_owner(&pool, job.project_id).await {
+                        Ok(Some(owner_id)) => run(&pool, &llm, owner_id, job, text).await,
+                        Ok(None) => {
+                            // The project vanished between the claim and the
+                            // lookup; its job cascaded with it. Drop the work.
+                            tracing::warn!(
+                                job = %job.id,
+                                "claimed a job whose project no longer exists"
+                            );
+                        }
+                        Err(err) => {
+                            tracing::error!(%err, "could not find an ingest job's owner");
+                            let _ = station_store::failed(
+                                &pool,
+                                job.id,
+                                "the job's project could not be read",
+                            )
+                            .await;
+                        }
+                    }
+                }
                 Ok(None) => tokio::time::sleep(Duration::from_secs(1)).await,
                 Err(err) => {
                     tracing::error!(%err, "could not claim an ingest job");
@@ -37,6 +60,7 @@ pub fn spawn(pool: station_store::Pool, llm: station_pipeline::Llm) {
 async fn run(
     pool: &station_store::Pool,
     llm: &station_pipeline::Llm,
+    owner_id: Uuid,
     job: station_store::Job,
     text: String,
 ) {
@@ -75,7 +99,7 @@ async fn run(
         })
     };
 
-    let ingest = station_pipeline::ingest(llm, pool, job.project_id, &text, progress_tx);
+    let ingest = station_pipeline::ingest(llm, pool, owner_id, job.project_id, &text, progress_tx);
     tokio::pin!(ingest);
 
     // The cancel button flips a column; the select turns that into a dropped

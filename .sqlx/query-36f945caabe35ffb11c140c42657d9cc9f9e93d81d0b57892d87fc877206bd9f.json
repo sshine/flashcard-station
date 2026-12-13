@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT COUNT(DISTINCT o.word_id) FROM word_occurrences o\n              JOIN projects p ON p.id = o.project_id\n              WHERE o.project_id = $1 AND p.owner_id = $2) AS \"words!\",\n             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id\n              WHERE c.project_id = $1 AND p.owner_id = $2) AS \"cards!\",\n             (SELECT COUNT(*) FROM cards c JOIN projects p ON p.id = c.project_id\n              WHERE c.project_id = $1 AND p.owner_id = $2 AND c.due <= $3) AS \"due!\",\n             (SELECT COUNT(*) FROM reviews r JOIN cards c ON c.id = r.card_id\n              JOIN projects p ON p.id = c.project_id\n              WHERE c.project_id = $1 AND p.owner_id = $2) AS \"reviews!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "words!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "cards!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "due!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "reviews!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "36f945caabe35ffb11c140c42657d9cc9f9e93d81d0b57892d87fc877206bd9f"
+}

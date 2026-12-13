@@ -2,9 +2,15 @@
 //! model, not for a human eye.
 //!
 //! The first page is the phone menu: instructions that make the visitor into
-//! a Chinese language tutor, and the projects it may work on, most recently
-//! fed first. The second is the operator's manual for one project: the HSK
-//! rules, the project's vocabulary, and its sentences as material.
+//! a Chinese language tutor, and the signed-in person's projects, most
+//! recently fed first. The second is the operator's manual for one of those
+//! projects: the HSK rules, the project's vocabulary, and its sentences as
+//! material.
+//!
+//! Both pages sit behind the session guard. They quote one person's
+//! vocabulary, so a stranger — model or not — gets a login, and another
+//! person's project name is a 404. The later device-login issue adds the
+//! non-browser door.
 //!
 //! No CSS anywhere in here, on purpose: nothing in these pages is for a
 //! browser to render nicely, and the day something wants styling is the day
@@ -17,20 +23,23 @@ use axum::{
 };
 use maud::{Markup, PreEscaped, html};
 
-use crate::state::AppState;
+use crate::state::{AppState, CurrentUser};
 
 /// `GET /agents`: the tutor's front door.
-pub async fn index(State(state): State<AppState>) -> Result<Html<String>, StatusCode> {
-    let projects = station_store::list_projects(&state.pool)
+pub async fn index(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> Result<Html<String>, StatusCode> {
+    let projects = station_store::list_projects(&state.pool, user.id)
         .await
         .map_err(internal)?;
     // maud is a synchronous macro: every count is read before the markup.
     let mut rows = Vec::new();
     for project in &projects {
-        let words = station_store::word_count(&state.pool, project.id)
+        let words = station_store::word_count(&state.pool, user.id, project.id)
             .await
             .map_err(internal)?;
-        let sentences = station_store::sentence_count(&state.pool, project.id)
+        let sentences = station_store::sentence_count(&state.pool, user.id, project.id)
             .await
             .map_err(internal)?;
         rows.push((project, words, sentences));
@@ -75,31 +84,37 @@ pub async fn index(State(state): State<AppState>) -> Result<Html<String>, Status
     ))
 }
 
-/// `GET /agents/{name}`: the conversational-partner prompt for one project,
-/// generated from what that project actually holds.
+/// `GET /agents/{name}`: the conversational-partner prompt for one of the
+/// signed-in person's projects, generated from what that project holds.
 pub async fn project(
     State(state): State<AppState>,
+    user: CurrentUser,
     Path(name): Path<String>,
 ) -> Result<Html<String>, StatusCode> {
-    let project = station_store::project_by_name(&state.pool, &name)
+    let project = station_store::project_by_name(&state.pool, user.id, &name)
         .await
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    let words = station_store::project_words(&state.pool, project.id, state.config.tutor_words)
-        .await
-        .map_err(internal)?;
-    let sentences =
-        station_store::project_sentences(&state.pool, project.id, state.config.tutor_sentences)
+    let words =
+        station_store::project_words(&state.pool, user.id, project.id, state.config.tutor_words)
             .await
             .map_err(internal)?;
-    let histogram = station_store::hsk_histogram(&state.pool, project.id)
+    let sentences = station_store::project_sentences(
+        &state.pool,
+        user.id,
+        project.id,
+        state.config.tutor_sentences,
+    )
+    .await
+    .map_err(internal)?;
+    let histogram = station_store::hsk_histogram(&state.pool, user.id, project.id)
         .await
         .map_err(internal)?;
-    let stats = station_store::stats(&state.pool, project.id, chrono::Utc::now())
+    let stats = station_store::stats(&state.pool, user.id, project.id, chrono::Utc::now())
         .await
         .map_err(internal)?;
-    let sentence_total = station_store::sentence_count(&state.pool, project.id)
+    let sentence_total = station_store::sentence_count(&state.pool, user.id, project.id)
         .await
         .map_err(internal)?;
 

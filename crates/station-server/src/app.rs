@@ -1,12 +1,12 @@
-//! The whole service's router, and the session guard that splits the public
-//! surface from the gated one.
+//! The whole service's router, and the session guard that opens the archive
+//! to a signed-in person.
 //!
-//! Public: the front page, the agent pages, the login flow, and the static
-//! assets (a wasm bundle is not a secret; the data behind `/api` is what the
-//! guard protects). Gated: everything under `/api`, and the app shell at
-//! `/app` — which is what makes the front page's buttons "inaccessible to
-//! the LLM": a machine visitor reading the front page gets text and links,
-//! and the interactive service sits behind a login it has no session for.
+//! Public: the front page, the login flow, and the static assets (a wasm
+//! bundle is not a secret; the data behind it is what the guard protects).
+//! Gated: everything under `/api`, the app shell at `/app`, and the agent
+//! pages — which read a person's vocabulary and must not answer a stranger,
+//! machine or not. The guard turns a signed cookie's subject into a
+//! `CurrentUser`; the later device-login issue adds the non-browser door.
 
 use axum::{
     Router,
@@ -19,7 +19,12 @@ use axum::{
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
-use crate::{agents, api, error::ApiError, frontpage, oidc, session, state::AppState};
+use crate::{
+    agents, api,
+    error::ApiError,
+    frontpage, oidc, session,
+    state::{AppState, CurrentUser},
+};
 
 /// The whole service.
 pub fn router(state: AppState) -> Router {
@@ -31,15 +36,17 @@ pub fn router(state: AppState) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), guard));
 
     // The agent pages are machine-first and generated from the database:
-    // never cached, so a visiting model reads what the archive says now.
-    // Only these two routes carry the header — the wasm bundle should cache.
+    // never cached, so a visiting model reads what the archive says now, and
+    // only the signed-in person's projects. Only these two routes carry the
+    // header — the wasm bundle should cache.
     let agents_pages = Router::new()
         .route("/agents", get(agents::index))
         .route("/agents/{name}", get(agents::project))
         .layer(SetResponseHeaderLayer::overriding(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("no-store"),
-        ));
+        ))
+        .route_layer(middleware::from_fn_with_state(state.clone(), guard));
 
     Router::new()
         .route("/", get(frontpage::page))
@@ -72,24 +79,45 @@ async fn revalidate(request: Request, next: Next) -> Response {
     response
 }
 
-/// The session guard: a minted cookie lets a request through; an API request
-/// without one is refused, and anything else is sent to log in.
-async fn guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    if session_ok(request.headers(), &state.config.session_key) {
-        return next.run(request).await;
-    }
-    if request.uri().path().starts_with("/api") {
-        return ApiError {
-            status: StatusCode::UNAUTHORIZED,
-            message: "login required".to_owned(),
+/// The session guard: a minted cookie names a subject, the subject resolves
+/// to an account, and the account rides the request as a [`CurrentUser`]; an
+/// API request without a cookie is refused, and anything else is sent to log
+/// in.
+///
+/// The resolution is where a first login's workspace comes into being: a
+/// valid signature for a subject this database has not seen creates the
+/// user, adopts the legacy archive and seeds "Main", all in one transaction.
+async fn guard(State(state): State<AppState>, mut request: Request, next: Next) -> Response {
+    let Some(subject) = session_subject(request.headers(), &state.config.session_key) else {
+        if request.uri().path().starts_with("/api") {
+            return ApiError {
+                status: StatusCode::UNAUTHORIZED,
+                message: "login required".to_owned(),
+            }
+            .into_response();
         }
+        return Redirect::to(&crate::state::absolute(
+            &state.config.base_url,
+            "/auth/login",
+        ))
         .into_response();
+    };
+
+    match station_store::resolve_user(&state.pool, &subject).await {
+        Ok(user) => {
+            tracing::debug!(subject = %user.subject, "session resolved");
+            request.extensions_mut().insert(CurrentUser::from(user));
+            next.run(request).await
+        }
+        Err(err) => {
+            tracing::error!(%err, "could not resolve the session's user");
+            ApiError {
+                status: StatusCode::INTERNAL_SERVER_ERROR,
+                message: "could not open the workspace".to_owned(),
+            }
+            .into_response()
+        }
     }
-    Redirect::to(&crate::state::absolute(
-        &state.config.base_url,
-        "/auth/login",
-    ))
-    .into_response()
 }
 
 /// Reads the cookie jar through the same crate that writes it: the writer
@@ -98,16 +126,15 @@ async fn guard(State(state): State<AppState>, request: Request, next: Next) -> R
 /// the jar's encoded write. Hand-splitting the header did neither, and every
 /// login minted a cookie the guard refused — a redirect loop at the exact
 /// moment the login had succeeded.
-fn session_ok(headers: &HeaderMap, key: &[u8; 32]) -> bool {
+fn session_subject(headers: &HeaderMap, key: &[u8; 32]) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|header| header.split(';'))
         .filter_map(|pair| cookie::Cookie::parse_encoded(pair.trim()).ok())
-        .any(|cookie| {
-            cookie.name() == session::SESSION_COOKIE && session::verify(key, cookie.value())
-        })
+        .filter(|cookie| cookie.name() == session::SESSION_COOKIE)
+        .find_map(|cookie| session::verify(key, cookie.value()))
 }
 
 #[cfg(test)]
@@ -116,26 +143,40 @@ mod tests {
 
     use super::*;
     use crate::state::{Config, Oidc};
+    use axum::body::Body;
     use axum::http::{HeaderValue, Method, Request};
+    use std::path::PathBuf;
+    use std::sync::Once;
     use tower::ServiceExt;
     use url::Url;
 
-    /// The login round trip, against a mock provider: the state cookie the
-    /// login handler writes, the session cookie the callback writes, and the
-    /// guard reading both back. What the service writes into a cookie, it
-    /// must be able to read from one.
+    /// The login round trip, against a mock provider and a real database: the
+    /// state cookie the login handler writes, the session cookie the callback
+    /// writes, and the guard reading both back. What the service writes into
+    /// a cookie, it must be able to read from one — and the subject inside it
+    /// must resolve to the account the provider named.
     ///
     /// The bug this pins was an asymmetry: the writer percent-encoded the
     /// cookie value, the hand-rolled reader did not decode it, and every
-    /// login minted a cookie the guard refused — a redirect loop the
-    /// browser reports as "the page isn't redirecting properly", at the
-    /// exact moment the login had succeeded.
+    /// login minted a cookie the guard refused — a redirect loop the browser
+    /// reports as "the page isn't redirecting properly", at the exact moment
+    /// the login had succeeded.
+    ///
+    /// Needs a database because the guard resolves the subject into a user
+    /// and provisions its workspace; `just test-db` is the door in.
     #[tokio::test]
     async fn a_login_round_trips_into_a_session_the_guard_accepts() {
-        // The mock provider: a token, a subject, and nothing else. Its
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the login round trip");
+            return;
+        };
+        let subject = crate::testdb::unique("probe");
+
+        // The mock provider: a token, and a subject with a profile. Its
         // authorize endpoint is never called — the provider's only part in
-        // the loop is pointing the browser back, and the test does that
-        // with the state the login already carries.
+        // the loop is pointing the browser back, and the test does that with
+        // the state the login already carries.
+        let userinfo_subject = subject.clone();
         let provider = Router::new()
             .route(
                 "/token",
@@ -145,7 +186,16 @@ mod tests {
             )
             .route(
                 "/userinfo",
-                axum::routing::get(|| async { axum::Json(serde_json::json!({"sub": "probe"})) }),
+                get(move || {
+                    let subject = userinfo_subject.clone();
+                    async move {
+                        axum::Json(serde_json::json!({
+                            "sub": subject,
+                            "email": "probe@example.test",
+                            "name": "Probe",
+                        }))
+                    }
+                }),
             );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -153,20 +203,348 @@ mod tests {
         let port = listener.local_addr().expect("mock address").port();
         tokio::spawn(async move { axum::serve(listener, provider).await });
 
-        // The app shell the guarded /app serves.
-        let dir = std::env::temp_dir().join("station-app-shell-test");
-        std::fs::create_dir_all(&dir).expect("mkdir static root");
-        std::fs::write(dir.join("index.html"), "<html></html>").expect("write index.html");
+        let dir = test_static_root();
+        let state = test_state(&pool, dir, port);
+        let key = state.config.session_key;
+        let app = router(state);
 
-        // The pipeline constructor reads its key from the environment; the
-        // login flow never asks the model anything.
-        // SAFETY: a test binary is single-threaded before tokio starts.
-        unsafe { std::env::set_var("OPENCODE_API_KEY", "test") };
+        // GET /auth/login: the state cookie, and the authorize redirect.
+        let login = app
+            .clone()
+            .oneshot(get_request("/auth/login", None))
+            .await
+            .expect("serve /auth/login");
+        assert!(
+            login.status().is_redirection(),
+            "/auth/login redirects to the provider"
+        );
+        let login_cookie = set_cookie(&login, session::LOGIN_COOKIE).expect("login cookie set");
+        let (csrf, _) = login_cookie.split_once('.').expect("state and verifier");
+        assert_eq!(
+            login
+                .headers()
+                .get(header::LOCATION)
+                .expect("authorize redirect")
+                .to_str()
+                .expect("a location header is ascii")
+                .split('?')
+                .next()
+                .expect("a path before the query"),
+            format!("http://127.0.0.1:{port}/authorize")
+        );
 
-        let state = AppState {
-            pool: sqlx::postgres::PgPoolOptions::new()
-                .connect_lazy("postgres://nobody@127.0.0.1:1/station")
-                .expect("lazy pool"),
+        // GET /auth/callback: the mock provider's answer, with the state
+        // cookie exactly as the browser would return it.
+        let callback = app
+            .clone()
+            .oneshot(get_request(
+                &format!("/auth/callback?code=mock-code&state={csrf}"),
+                Some(&format!("{}={}", session::LOGIN_COOKIE, login_cookie)),
+            ))
+            .await
+            .expect("serve /auth/callback");
+        assert!(
+            callback.status().is_redirection(),
+            "/auth/callback redirects to the app: {}",
+            callback.status()
+        );
+        assert_eq!(
+            callback
+                .headers()
+                .get(header::LOCATION)
+                .expect("app redirect")
+                .to_str()
+                .expect("a location header is ascii"),
+            "https://station.test/app"
+        );
+        // The session cookie, exactly as the browser stores and returns it:
+        // raw Set-Cookie bytes, percent-encoding included.
+        let session_cookie =
+            set_cookie(&callback, session::SESSION_COOKIE).expect("session cookie set");
+        // The Set-Cookie value is the jar's encoded form; the guard decodes
+        // it before verifying, so the assertion does too.
+        let decoded = cookie::Cookie::parse_encoded(format!(
+            "{}={}",
+            session::SESSION_COOKIE,
+            session_cookie
+        ))
+        .expect("decode the minted cookie")
+        .value()
+        .to_owned();
+        assert_eq!(
+            session::verify(&key, &decoded).as_deref(),
+            Some(subject.as_str()),
+            "the cookie's signature covers the provider's subject"
+        );
+
+        // GET /app with that cookie: the guard must accept what the callback
+        // itself minted, and resolve it to the account.
+        let app_page = app
+            .oneshot(get_request(
+                "/app",
+                Some(&format!("{}={}", session::SESSION_COOKIE, session_cookie)),
+            ))
+            .await
+            .expect("serve /app");
+        assert_eq!(
+            app_page.status(),
+            StatusCode::OK,
+            "the guard must accept the session cookie the callback minted; \
+             a rejection here is a login that can never complete"
+        );
+
+        let user = station_store::user_by_subject(&pool, &subject)
+            .await
+            .expect("query the user")
+            .expect("the callback created the account");
+        assert_eq!(user.email.as_deref(), Some("probe@example.test"));
+        let projects = station_store::list_projects(&pool, user.id)
+            .await
+            .expect("list the user's projects");
+        assert_eq!(projects.len(), 1, "first login seeds exactly one project");
+        assert_eq!(projects[0].name, station_store::DEFAULT_PROJECT_NAME);
+
+        // A second login refreshes the profile and does not make a second
+        // "Main".
+        let again = station_store::sign_in(&pool, &subject, Some("new@example.test"), None)
+            .await
+            .expect("sign in again");
+        assert_eq!(again.id, user.id);
+        assert_eq!(again.email.as_deref(), Some("new@example.test"));
+        assert_eq!(
+            station_store::list_projects(&pool, user.id)
+                .await
+                .expect("list again")
+                .len(),
+            1,
+            "a second login must not duplicate the default project"
+        );
+    }
+
+    /// Everything a project id unlocks is scoped to its owner: another
+    /// person's id, and another person's job, look like ids that do not
+    /// exist — `404`, never `403`, so the API cannot be used to discover what
+    /// is there.
+    #[tokio::test]
+    async fn another_owners_project_is_answered_as_missing() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("cross-owner isolation");
+            return;
+        };
+        let alice = crate::testdb::unique("alice");
+        let bob = crate::testdb::unique("bob");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let alice_cookie = cookie(&key, &alice);
+        let bob_cookie = cookie(&key, &bob);
+
+        // Alice's first request provisions her workspace: exactly "Main".
+        let listed = app
+            .clone()
+            .oneshot(get_request("/api/projects", Some(&alice_cookie)))
+            .await
+            .expect("list alice's projects");
+        assert_eq!(listed.status(), StatusCode::OK);
+        let alice_projects = json(listed).await;
+        assert_eq!(
+            alice_projects.as_array().expect("an array").len(),
+            1,
+            "first login seeds one project"
+        );
+        assert_eq!(alice_projects[0]["name"], "Main");
+
+        let shared = crate::testdb::unique("Shared");
+        let created = app
+            .clone()
+            .oneshot(post_json(
+                "/api/projects",
+                Some(&alice_cookie),
+                &serde_json::json!({ "name": shared }),
+            ))
+            .await
+            .expect("create alice's project");
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let project_id = json(created).await["id"]
+            .as_str()
+            .expect("a project id")
+            .to_owned();
+
+        // Bob exists, separately: his own "Main", and no sight of Alice's.
+        let bob_projects = json(
+            app.clone()
+                .oneshot(get_request("/api/projects", Some(&bob_cookie)))
+                .await
+                .expect("list bob's projects"),
+        )
+        .await;
+        assert_eq!(bob_projects.as_array().expect("an array").len(), 1);
+        assert_eq!(bob_projects[0]["name"], "Main");
+        assert!(
+            !bob_projects.to_string().contains(&project_id),
+            "another owner's project id is not in the list"
+        );
+
+        // The same name is not taken across owners; it is taken within one.
+        let duplicate = app
+            .clone()
+            .oneshot(post_json(
+                "/api/projects",
+                Some(&bob_cookie),
+                &serde_json::json!({ "name": "Main" }),
+            ))
+            .await
+            .expect("create bob's Main");
+        assert_eq!(
+            duplicate.status(),
+            StatusCode::BAD_REQUEST,
+            "Main is unique per owner"
+        );
+
+        // Alice queues work in her project; Bob cannot see or touch it.
+        let queued = app
+            .clone()
+            .oneshot(post_json(
+                &format!("/api/projects/{project_id}/ingest"),
+                Some(&alice_cookie),
+                &serde_json::json!({ "text": "你好" }),
+            ))
+            .await
+            .expect("queue alice's paste");
+        assert_eq!(queued.status(), StatusCode::ACCEPTED);
+        let job_id = json(queued).await["id"]
+            .as_str()
+            .expect("a job id")
+            .to_owned();
+
+        let checks: Vec<(String, Method, Option<serde_json::Value>)> = vec![
+            (
+                format!("/api/projects/{project_id}/queue"),
+                Method::GET,
+                None,
+            ),
+            (
+                format!("/api/projects/{project_id}/dictionary"),
+                Method::GET,
+                None,
+            ),
+            (
+                format!("/api/projects/{project_id}/jobs"),
+                Method::GET,
+                None,
+            ),
+            (
+                format!("/api/projects/{project_id}/jobs/active"),
+                Method::GET,
+                None,
+            ),
+            (
+                format!("/api/projects/{project_id}"),
+                Method::PATCH,
+                Some(serde_json::json!({ "name": "Stolen" })),
+            ),
+            (format!("/api/projects/{project_id}"), Method::DELETE, None),
+            (
+                format!("/api/projects/{project_id}/ingest"),
+                Method::POST,
+                Some(serde_json::json!({ "text": "你好" })),
+            ),
+            (
+                format!("/api/projects/{project_id}/review"),
+                Method::POST,
+                Some(serde_json::json!({
+                    "word_id": uuid::Uuid::new_v4(),
+                    "rating": "good",
+                })),
+            ),
+            (format!("/api/jobs/{job_id}"), Method::GET, None),
+            (format!("/api/jobs/{job_id}/cancel"), Method::POST, None),
+        ];
+        for (uri, method, body) in checks {
+            let response = app
+                .clone()
+                .oneshot(request(method.clone(), &uri, Some(&bob_cookie), body))
+                .await
+                .expect("serve the cross-owner request");
+            assert_eq!(
+                response.status(),
+                StatusCode::NOT_FOUND,
+                "{method} {uri} must look missing to another owner, not forbidden"
+            );
+        }
+
+        // Bob's job list is his own, and his stats count his own projects.
+        let jobs = json(
+            app.clone()
+                .oneshot(get_request("/api/jobs", Some(&bob_cookie)))
+                .await
+                .expect("list bob's jobs"),
+        )
+        .await;
+        assert!(
+            !jobs.to_string().contains(&job_id),
+            "an owner's job list holds only their jobs"
+        );
+        let stats = json(
+            app.clone()
+                .oneshot(get_request("/api/stats", Some(&bob_cookie)))
+                .await
+                .expect("bob's stats"),
+        )
+        .await;
+        assert!(
+            !stats.to_string().contains(&shared),
+            "stats count only the caller's projects"
+        );
+
+        // The agent pages are behind the session now, and read the caller's
+        // archive: Alice's project is 404 to Bob and present to Alice.
+        let bob_page = app
+            .clone()
+            .oneshot(get_request(&format!("/agents/{shared}"), Some(&bob_cookie)))
+            .await
+            .expect("bob asks for alice's project");
+        assert_eq!(bob_page.status(), StatusCode::NOT_FOUND);
+
+        let alice_page = app
+            .clone()
+            .oneshot(get_request(
+                &format!("/agents/{shared}"),
+                Some(&alice_cookie),
+            ))
+            .await
+            .expect("alice asks for her project");
+        assert_eq!(alice_page.status(), StatusCode::OK);
+
+        let bob_index = app
+            .clone()
+            .oneshot(get_request("/agents", Some(&bob_cookie)))
+            .await
+            .expect("bob's agent index");
+        assert_eq!(bob_index.status(), StatusCode::OK);
+        assert!(
+            !html(bob_index).await.contains(&shared),
+            "the agent index lists only the caller's projects"
+        );
+        let alice_index = app
+            .oneshot(get_request("/agents", Some(&alice_cookie)))
+            .await
+            .expect("alice's agent index");
+        assert!(html(alice_index).await.contains(&shared));
+    }
+
+    /// The state every test serves from: a real pool, a model that is never
+    /// asked anything, and a provider URL that is never reached unless the
+    /// test Is the login round trip.
+    fn test_state(pool: &sqlx::PgPool, dir: PathBuf, port: u16) -> AppState {
+        static ENV: Once = Once::new();
+        ENV.call_once(|| {
+            // SAFETY: the test binary is single-threaded before tokio starts,
+            // and the value is never changed again.
+            unsafe { std::env::set_var("OPENCODE_API_KEY", "test") };
+        });
+        AppState {
+            pool: pool.clone(),
             llm: station_pipeline::Llm::from_env(
                 "test-model",
                 station_pipeline::DEFAULT_LLM_MAX_TOKENS,
@@ -197,87 +575,52 @@ mod tests {
                     client_secret: None,
                 },
             },
-        };
-        let app = router(state);
+        }
+    }
 
-        // GET /auth/login: the state cookie, and the authorize redirect.
-        let login = app
-            .clone()
-            .oneshot(get("/auth/login", None))
-            .await
-            .expect("serve /auth/login");
-        assert!(
-            login.status().is_redirection(),
-            "/auth/login redirects to the provider"
-        );
-        let login_cookie = set_cookie(&login, session::LOGIN_COOKIE).expect("login cookie set");
-        let (csrf, _) = login_cookie.split_once('.').expect("state and verifier");
-        assert_eq!(
-            login
-                .headers()
-                .get(header::LOCATION)
-                .expect("authorize redirect")
-                .to_str()
-                .expect("a location header is ascii")
-                .split('?')
-                .next()
-                .expect("a path before the query"),
-            format!("http://127.0.0.1:{port}/authorize")
-        );
+    /// The app shell the guarded /app serves.
+    fn test_static_root() -> PathBuf {
+        let dir = std::env::temp_dir().join(crate::testdb::unique("station-app-shell"));
+        std::fs::create_dir_all(&dir).expect("mkdir static root");
+        std::fs::write(dir.join("index.html"), "<html></html>").expect("write index.html");
+        dir
+    }
 
-        // GET /auth/callback: the mock provider's answer, with the state
-        // cookie exactly as the browser would return it.
-        let callback = app
-            .clone()
-            .oneshot(get(
-                &format!("/auth/callback?code=mock-code&state={csrf}"),
-                Some(&format!("{}={}", session::LOGIN_COOKIE, login_cookie)),
-            ))
-            .await
-            .expect("serve /auth/callback");
-        assert!(
-            callback.status().is_redirection(),
-            "/auth/callback redirects to the app: {}",
-            callback.status()
-        );
-        assert_eq!(
-            callback
-                .headers()
-                .get(header::LOCATION)
-                .expect("app redirect")
-                .to_str()
-                .expect("a location header is ascii"),
-            "https://station.test/app"
-        );
-        // The session cookie, exactly as the browser stores and returns
-        // it: raw Set-Cookie bytes, percent-encoding included.
-        let session_cookie =
-            set_cookie(&callback, session::SESSION_COOKIE).expect("session cookie set");
-
-        // GET /app with that cookie: the guard must accept what the
-        // callback itself minted.
-        let app_page = app
-            .oneshot(get(
-                "/app",
-                Some(&format!("{}={}", session::SESSION_COOKIE, session_cookie)),
-            ))
-            .await
-            .expect("serve /app");
-        assert_eq!(
-            app_page.status(),
-            StatusCode::OK,
-            "the guard must accept the session cookie the callback minted; \
-             a rejection here is a login that can never complete"
-        );
+    fn cookie(key: &[u8; 32], subject: &str) -> String {
+        format!(
+            "{}={}",
+            session::SESSION_COOKIE,
+            session::mint(key, 30, subject)
+        )
     }
 
     /// A GET with an optional Cookie header.
-    fn get(uri: &str, cookie: Option<&str>) -> Request<axum::body::Body> {
-        let mut builder = Request::builder().method(Method::GET).uri(uri);
+    fn get_request(uri: &str, cookie: Option<&str>) -> Request<Body> {
+        request(Method::GET, uri, cookie, None)
+    }
+
+    /// A POST with a JSON body.
+    fn post_json(uri: &str, cookie: Option<&str>, body: &serde_json::Value) -> Request<Body> {
+        request(Method::POST, uri, cookie, Some(body.clone()))
+    }
+
+    fn request(
+        method: Method,
+        uri: &str,
+        cookie: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> Request<Body> {
+        let mut builder = Request::builder().method(method).uri(uri);
         if let Some(cookie) = cookie {
             builder = builder.header(header::COOKIE, HeaderValue::from_str(cookie).expect(""));
         }
-        builder.body(axum::body::Body::empty()).expect("request")
+        match body {
+            Some(body) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .expect("request"),
+            None => builder.body(Body::empty()).expect("request"),
+        }
     }
 
     /// The value a browser would hold after a Set-Cookie: everything after
@@ -298,5 +641,19 @@ mod tests {
                     .expect("a value before the attributes")
                     .to_owned()
             })
+    }
+
+    async fn json(response: Response) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("read the body");
+        serde_json::from_slice(&bytes).expect("a JSON body")
+    }
+
+    async fn html(response: Response) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("read the body");
+        String::from_utf8(bytes.to_vec()).expect("utf-8 html")
     }
 }

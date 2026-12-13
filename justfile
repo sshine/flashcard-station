@@ -31,6 +31,22 @@ lint:
 test:
     cargo test --workspace --exclude station-app --all-features
 
+# The tests that need a database: two owners, cross-owner 404s, legacy
+# adoption, and the shared dictionary cache. They skip themselves when
+# STATION_TEST_DATABASE_URL is unset, which is how `just ci` stays offline;
+# this drops a throwaway database and runs them one at a time, because the
+# adoption test owns the legacy account while it runs.
+test-db: db-up
+    #!/usr/bin/env bash
+    set -euo pipefail
+    psql -h 127.0.0.1 -p 5433 -U postgres -d postgres -q \
+      -c "drop database if exists station_test" \
+      -c "create database station_test owner station"
+    export STATION_TEST_DATABASE_URL=postgres://station:station@127.0.0.1:5433/station_test
+    cargo test -p station-store --test owners -- --test-threads=1
+    cargo test -p station-pipeline --lib -- --test-threads=1
+    cargo test -p station-server --bin station-server -- --test-threads=1
+
 # The e2e server Playwright starts: a throwaway database, a fixture session
 # key the tests mint their cookie with, the built frontend, plain HTTP so the
 # browser may hold the cookie, and a mock gateway instead of the LLM — the

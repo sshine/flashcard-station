@@ -10,6 +10,7 @@ use uuid::Uuid;
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Project {
     pub id: Uuid,
+    pub owner_id: Uuid,
     pub name: String,
     pub created_at: DateTime<Utc>,
 }

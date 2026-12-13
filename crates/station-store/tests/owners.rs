@@ -1,0 +1,277 @@
+//! Store tests for ownership, the shared dictionary cache and legacy
+//! adoption. They need a Postgres; `just test-db` drops a throwaway one and
+//! runs them single-threaded (the adoption test owns the legacy account for
+//! its duration). Without `STATION_TEST_DATABASE_URL` they skip, so `just ci`
+//! stays offline.
+#![allow(clippy::expect_used)]
+
+use station_srs::{Parameters, Scheduler};
+use station_store::{
+    SlicedDump, SlicedSentence, cache_word, cached_word, create_project, ensure_project,
+    index_dump, list_projects, project_by_id, resolve_user, sign_in, user_by_subject,
+    words_of_project, words_without_dictionary,
+};
+use uuid::Uuid;
+
+async fn pool() -> Option<station_store::Pool> {
+    let url = std::env::var("STATION_TEST_DATABASE_URL").ok()?;
+    let pool = station_store::connect(&url, 4).await.ok()?;
+    station_store::migrate(&pool).await.ok()?;
+    Some(pool)
+}
+
+fn skipped(what: &str) {
+    eprintln!("skipping {what}: set STATION_TEST_DATABASE_URL (just test-db)");
+}
+
+fn unique(prefix: &str) -> String {
+    format!("{prefix}-{}", Uuid::new_v4().simple())
+}
+
+fn one_word_sentence(word: &str) -> SlicedDump {
+    SlicedDump {
+        sentences: vec![SlicedSentence {
+            text: format!("我{word}中文。"),
+            words: vec![word.to_owned()],
+        }],
+    }
+}
+
+/// Two accounts each own a "Main", and the same hanzi is two dictionary
+/// rows. Every lookup, index and review from one account misses the other's
+/// project, which is what the API turns into a 404.
+#[tokio::test]
+async fn two_owners_have_separate_mains_and_dictionaries() {
+    let Some(pool) = pool().await else {
+        skipped("two-owner isolation");
+        return;
+    };
+    let alice = sign_in(&pool, &unique("alice"), None, None)
+        .await
+        .expect("sign alice in");
+    let bob = sign_in(&pool, &unique("bob"), None, None)
+        .await
+        .expect("sign bob in");
+
+    let alice_projects = list_projects(&pool, alice.id).await.expect("alice's");
+    let bob_projects = list_projects(&pool, bob.id).await.expect("bob's");
+    assert_eq!(alice_projects.len(), 1);
+    assert_eq!(bob_projects.len(), 1);
+    assert_eq!(alice_projects[0].name, station_store::DEFAULT_PROJECT_NAME);
+    assert_eq!(bob_projects[0].name, station_store::DEFAULT_PROJECT_NAME);
+    assert_ne!(
+        alice_projects[0].id, bob_projects[0].id,
+        "two owners each have their own Main"
+    );
+
+    // The same word in both owners' text is one row per owner, and each
+    // index reports it as new to that owner's dictionary.
+    let word = "学习";
+    let sliced = one_word_sentence(word);
+    let alice_index = index_dump(&pool, alice.id, alice_projects[0].id, word, &sliced)
+        .await
+        .expect("index alice's word");
+    let bob_index = index_dump(&pool, bob.id, bob_projects[0].id, word, &sliced)
+        .await
+        .expect("index bob's word");
+    assert_eq!(alice_index.counts.new_words, 1);
+    assert_eq!(bob_index.counts.new_words, 1);
+
+    let alice_words = words_without_dictionary(&pool, alice.id, 10)
+        .await
+        .expect("alice's missing words");
+    let bob_words = words_without_dictionary(&pool, bob.id, 10)
+        .await
+        .expect("bob's missing words");
+    assert_eq!(alice_words.len(), 1);
+    assert_eq!(bob_words.len(), 1);
+    assert_ne!(alice_words[0].id, bob_words[0].id);
+
+    // Cross-owner ids are missing, not forbidden.
+    assert!(
+        project_by_id(&pool, bob.id, alice_projects[0].id)
+            .await
+            .expect("alice's id as bob")
+            .is_none()
+    );
+    assert!(
+        ensure_project(&pool, bob.id, alice_projects[0].id)
+            .await
+            .is_err()
+    );
+    assert!(
+        words_of_project(&pool, bob.id, alice_projects[0].id)
+            .await
+            .is_err()
+    );
+
+    // A review in one account cannot touch the other's project or word.
+    let scheduler = Scheduler::new(Parameters::fsrs6(), 0.9).expect("scheduler");
+    let now = chrono::Utc::now();
+    station_store::review_word(
+        &pool,
+        alice.id,
+        alice_projects[0].id,
+        alice_words[0].id,
+        station_srs::Rating::Good,
+        now,
+        &scheduler,
+    )
+    .await
+    .expect("alice reviews her word");
+    assert!(
+        station_store::review_word(
+            &pool,
+            bob.id,
+            alice_projects[0].id,
+            alice_words[0].id,
+            station_srs::Rating::Good,
+            now,
+            &scheduler,
+        )
+        .await
+        .is_err(),
+        "bob cannot review in alice's project"
+    );
+    assert!(
+        station_store::review_word(
+            &pool,
+            bob.id,
+            bob_projects[0].id,
+            alice_words[0].id,
+            station_srs::Rating::Good,
+            now,
+            &scheduler,
+        )
+        .await
+        .is_err(),
+        "bob cannot attach alice's word to his project"
+    );
+
+    // Statistics count the caller's reviews, not everybody's.
+    let alice_stats = station_store::statistics(&pool, alice.id, now)
+        .await
+        .expect("alice's statistics");
+    let bob_stats = station_store::statistics(&pool, bob.id, now)
+        .await
+        .expect("bob's statistics");
+    assert_eq!(alice_stats.totals.reviews, 1);
+    assert_eq!(bob_stats.totals.reviews, 0);
+    assert_eq!(alice_stats.totals.words, 1);
+    assert_eq!(
+        bob_stats.totals.words, 1,
+        "bob's own word is his, even though the hanzi matches"
+    );
+}
+
+/// The cache is shared and the dictionary is not: one owner's answer fills
+/// the other owner's row, and the two dictionary rows stay distinct.
+#[tokio::test]
+async fn the_dictionary_cache_is_shared_but_words_are_not() {
+    let Some(pool) = pool().await else {
+        skipped("the shared dictionary cache");
+        return;
+    };
+    // A word no other run has cached, so "this owner has never seen it" is
+    // true on a database the recipe did not drop.
+    let word = unique("学习");
+    cache_word(&pool, &word, "xuéxí", "to study", "verb", Some(1))
+        .await
+        .expect("cache a word");
+
+    let exact = cached_word(&pool, &word)
+        .await
+        .expect("read the cache")
+        .expect("the exact word is cached");
+    assert_eq!(exact.pinyin, "xuéxí");
+    assert_eq!(exact.hsk_level, Some(1));
+
+    // Two traditional forms folding to the same simplified key are
+    // ambiguous, and the cache refuses to guess which one was asked for.
+    let suffix = Uuid::new_v4().simple().to_string();
+    cache_word(&pool, &format!("發{suffix}"), "fā", "to send", "verb", None)
+        .await
+        .expect("cache 發");
+    cache_word(&pool, &format!("髮{suffix}"), "fà", "hair", "noun", None)
+        .await
+        .expect("cache 髮");
+    let folded_key = station_store::lookup_key(&format!("发{suffix}")).into_owned();
+    assert!(
+        cached_word(&pool, &folded_key)
+            .await
+            .expect("read the cache")
+            .is_none(),
+        "an ambiguous folded form matches neither word"
+    );
+}
+
+/// The pre-migration archive moves to the first real account exactly once,
+/// and a later login leaves it there.
+#[tokio::test]
+async fn the_first_real_login_adopts_the_legacy_archive_once() {
+    let Some(pool) = pool().await else {
+        skipped("legacy adoption");
+        return;
+    };
+    let legacy = user_by_subject(&pool, station_store::LEGACY_SUBJECT)
+        .await
+        .expect("look up the legacy user")
+        .expect("migration 0005 creates it");
+
+    // Stand in for pre-migration data: a project and a dictionary row under
+    // the legacy account.
+    let legacy_project = create_project(&pool, legacy.id, &unique("Legacy project"))
+        .await
+        .expect("legacy project");
+    let legacy_word = unique("旧词");
+    sqlx::query("INSERT INTO words (owner_id, hanzi) VALUES ($1, $2)")
+        .bind(legacy.id)
+        .bind(&legacy_word)
+        .execute(&pool)
+        .await
+        .expect("legacy word");
+
+    let alice = sign_in(&pool, &unique("adopter"), None, None)
+        .await
+        .expect("first real login");
+    assert!(
+        project_by_id(&pool, alice.id, legacy_project.id)
+            .await
+            .expect("read the adopted project")
+            .is_some(),
+        "the legacy project moved to the first real account"
+    );
+    assert!(
+        words_without_dictionary(&pool, alice.id, 100)
+            .await
+            .expect("the adopted dictionary")
+            .iter()
+            .any(|word| word.hanzi == legacy_word),
+        "the legacy dictionary moved too"
+    );
+    assert!(
+        list_projects(&pool, legacy.id)
+            .await
+            .expect("what is left")
+            .is_empty(),
+        "the legacy account owns nothing afterwards"
+    );
+
+    // A later login resolves the same account and adopts nothing twice.
+    let before = list_projects(&pool, alice.id)
+        .await
+        .expect("alice's projects")
+        .len();
+    let again = resolve_user(&pool, &alice.subject)
+        .await
+        .expect("a second login");
+    assert_eq!(again.id, alice.id);
+    assert_eq!(
+        list_projects(&pool, alice.id)
+            .await
+            .expect("alice's projects again")
+            .len(),
+        before,
+        "a second login does not duplicate the workspace"
+    );
+}
