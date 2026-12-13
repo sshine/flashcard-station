@@ -144,3 +144,38 @@ test("a word with no foothold stands alone", async ({ page, context }) => {
   ).json()) as { helpers: unknown[] };
   expect(helpers.helpers).toEqual([]);
 });
+
+test("a training helper panel can be kept or dismissed", async ({
+  page,
+  context,
+}) => {
+  const project = await newProject(context, "Training helpers");
+  await paste(page, project.id, "好女。");
+
+  await page.goto(`/app#training/${project.id}`);
+  await expect(page.getByRole("heading", { name: "Training" })).toBeVisible();
+
+  // Find 好 in the queue the server actually built, then rate the cards
+  // before it. A blind walk could pass it while the helper fetch was still in
+  // flight; the queue's own order is the deterministic position.
+  const queue = (await (
+    await context.request.get(`${BASE}/api/projects/${project.id}/queue?size=20`)
+  ).json()) as { due: { hanzi: string }[]; new: { hanzi: string }[] };
+  const cards = [...queue.due, ...queue.new];
+  const targetIndex = cards.findIndex((card) => card.hanzi === "好");
+  expect(targetIndex).toBeGreaterThanOrEqual(0);
+  for (let step = 0; step < targetIndex; step += 1) {
+    const before = await page.locator(".progress").innerText();
+    await page.getByRole("button", { name: "Good" }).click();
+    await expect(page.locator(".progress")).not.toHaveText(before);
+  }
+  await expect(page.locator(".training-helpers")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(".helper-note")).toHaveText("Helper, not a card");
+  await expect(page.locator(".training-helpers")).toContainText("女");
+
+  await page.getByRole("button", { name: "Keep" }).click();
+  await expect(page.getByRole("button", { name: "Kept" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator(".training-helpers")).toHaveCount(0);
+});

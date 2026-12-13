@@ -55,11 +55,14 @@ Helper cards (`GET /api/projects/{id}/words/{word_id}/helpers`) are footholds
 for a word that is still hard: up to two words from the owner's own dictionary,
 picked by `station-srs-components::helpers` — shared character first, then a
 semantic or phonetic component, then a word at the same HSK level. They are
-read-only and never become cards, reviews or queue items. The archive has no
-character-decomposition table yet, so the server passes no decomposition edges
-and the component half waits for that data; the shared-character and HSK-band
-paths work today. The project dictionary page expands each word to show them,
-keyboard-accessible and labelled "Helper, not a card".
+read-only and never become cards, reviews or queue items. Components come from
+`character_components` (migration 0010), a shared curated subset of Unihan IDS
+and the Kangxi radicals with semantic/phonetic/structural roles and
+confidence; the full `kIDS` import is the next expansion. The project
+dictionary page expands each word to show them, and a training card with
+footholds shows the same panel beside it; Keep and Dismiss are stored per word
+in the browser's settings. Keyboard-accessible and labelled "Helper, not a
+card".
 
 ## Login paths
 

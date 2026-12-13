@@ -11,6 +11,16 @@ pub struct Settings {
     /// How many cards one training set holds.
     #[serde(default = "default_session_size")]
     pub session_size: i64,
+    /// Show the helper panel beside a card that has footholds.
+    #[serde(default = "default_true")]
+    pub show_helpers: bool,
+    /// Per-word helper decisions: `dismissed` or `kept`, keyed by word id.
+    #[serde(default)]
+    pub helper_choices: std::collections::BTreeMap<String, String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// The set sizes the settings screen offers; 20 is the default.
@@ -49,6 +59,8 @@ impl Default for Settings {
             show_pinyin: true,
             show_definition: true,
             session_size: default_session_size(),
+            show_helpers: true,
+            helper_choices: std::collections::BTreeMap::new(),
         }
     }
 }

@@ -351,6 +351,23 @@ button:disabled {
   padding: 0 0.5rem 0.75rem;
 }
 
+/* The training panel: a foothold beside the card on the table, never a
+   second card. It sits under the flip so the target stays the focus. */
+.training-helpers {
+  border-left: 3px solid var(--accent);
+  padding: 0.45rem 0 0.45rem 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.helper-pinyin {
+  color: var(--muted);
+}
+
+.helper-gloss {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .helpers {
   border-left: 3px solid var(--accent);
   padding: 0.45rem 0 0.45rem 0.75rem;

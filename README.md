@@ -70,9 +70,11 @@ the words, cards and reviews stay for the restore.
   which is the only way dialogue analysis runs.
   The fragments (`#paste`, `#projects`, `#stats`, `#settings`, …) are the
   screens' URLs. A project's dictionary expands each word to up to two helper
-  cards — a shared character, a component when decomposition data exists, or a
-  word at the same HSK level — labelled as a helper and never added to the
-  training queue.
+  cards — a shared character, a semantic or phonetic component from the shared
+  `character_components` table, or a word at the same HSK level — labelled as
+  a helper and never added to the training queue. A training card with
+  footholds shows the same panel beside it; Keep and Dismiss are remembered
+  per word in the browser.
 - `/agents`, `/agents/{project}` — the agent-tutor pages: unstyled plain
   HTML, written for a language model with web search that arrives looking
   for a job. The first page makes it a tutor and lists the signed-in
@@ -123,6 +125,12 @@ intervals, and reports trained-versus-holdout recall with confidence intervals
 and a minimum-sample guard. The protocol and a reproducible synthetic harness
 are in `docs/srs-comparison.md` and `research/`; `just research` runs the
 table. The holdout is an association, not proof.
+
+Component data comes from `character_components`, a shared table seeded from
+a curated subset of the Unihan IDS data and the Kangxi radical list. Each edge
+has a semantic, phonetic or structural role and a confidence; the helper
+selector prefers semantic components and never invents etymology. Importing
+the full Unihan `kIDS` table is the next expansion, not a code change.
 
 ## Nix
 
@@ -184,8 +192,7 @@ Keel on `:latest`.
 The tool-calling loop in the pipeline (each phase is a plain structured
 prompt today), the FSRS optimizer that personalises the weights from the
 `reviews` log, translation of non-Chinese pastes, and offline review sync
-for the PWA. The radical/component half of the helper cards waits for a
-character-decomposition source; the archive has none, so the server currently
-uses shared-character and HSK-band helpers. The personal-text training
-session (helpers beside the target, dismiss/keep) is not built yet; helpers
-live on the project dictionary page.
+for the PWA. A dedicated personal-text deck builder — choose a text and get
+a helper-annotated set in one action — is still not built; helpers are
+attached to the cards of any project, and the dictionary page and training
+session both show them.

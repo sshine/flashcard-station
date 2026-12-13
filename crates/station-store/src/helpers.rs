@@ -11,13 +11,13 @@
 //! decomposition list at all, and wiring one in is a follow-up rather than an
 //! invention of etymology.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::StoreError;
-use station_srs_components::Candidate;
+use station_srs_components::{Candidate, Component, Decomposition};
 
 /// One word as a helper card shows it: the dictionary entry, nothing about
 /// scheduling.
@@ -103,9 +103,8 @@ pub async fn word_helpers(
         })
         .collect();
 
-    // No decomposition data exists in the archive yet: passing no edges is
-    // the honest input, and the selector then returns no component helper.
-    let selected = station_srs_components::helpers(&target.hanzi, &candidates, &[]);
+    let decompositions = decompositions_for(pool, &target.hanzi).await?;
+    let selected = station_srs_components::helpers(&target.hanzi, &candidates, &decompositions);
     let by_text: HashMap<&str, &CandidateRow> =
         rows.iter().map(|row| (row.hanzi.as_str(), row)).collect();
     let helpers = selected
@@ -126,6 +125,53 @@ pub async fn word_helpers(
     })
 }
 
+/// The component edges for the characters of one target, from the shared
+/// `character_components` table.
+///
+/// The table is synthetic data, not a person's: the same edges serve every
+/// owner. A character with no row contributes no decomposition, and the
+/// selector then simply has no component path for it.
+async fn decompositions_for(pool: &PgPool, target: &str) -> Result<Vec<Decomposition>, StoreError> {
+    let characters: Vec<String> = target
+        .chars()
+        .map(String::from)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    if characters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query!(
+        r#"SELECT character, component, kind, confidence
+           FROM character_components
+           WHERE character = ANY($1)"#,
+        &characters
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut by_character: HashMap<String, Vec<Component>> = HashMap::new();
+    for row in rows {
+        let component = match row.kind.as_str() {
+            "semantic" => Component::semantic(row.component, row.confidence),
+            "phonetic" => Component::phonetic(row.component, row.confidence),
+            _ => Component::structural(row.component, row.confidence),
+        };
+        by_character
+            .entry(row.character)
+            .or_default()
+            .push(component);
+    }
+
+    Ok(target
+        .chars()
+        .filter_map(|character| {
+            let components = by_character.remove(&character.to_string())?;
+            Some(Decomposition::new(character.to_string(), components))
+        })
+        .collect())
+}
+
 /// The project's dictionary words, how often this project uses each, and
 /// whether the learner has reviewed it here.
 ///
@@ -140,17 +186,20 @@ async fn candidates(
     let rows = sqlx::query_as!(
         CandidateRow,
         r#"SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,
-                  count(*) AS "occurrences!",
+                  count(o.sentence_id) AS "occurrences!",
                   EXISTS (
                       SELECT 1 FROM cards c
-                      WHERE c.project_id = $1 AND c.word_id = w.id
+                      WHERE c.user_id = p.owner_id AND c.word_id = w.id
                         AND c.last_review IS NOT NULL
                   ) AS "known!"
-           FROM word_occurrences o
-           JOIN words w ON w.id = o.word_id
-           JOIN projects p ON p.id = o.project_id
-           WHERE o.project_id = $1 AND p.owner_id = $2
-           GROUP BY w.id
+           FROM project_words pw
+           JOIN projects p ON p.id = pw.project_id
+           JOIN words w ON w.id = pw.word_id
+           LEFT JOIN word_occurrences o
+                  ON o.project_id = pw.project_id AND o.word_id = pw.word_id
+                 AND o.dump_id IN (SELECT id FROM dumps WHERE unloaded_at IS NULL)
+           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL
+           GROUP BY w.id, p.owner_id
            ORDER BY w.hanzi ASC"#,
         project_id,
         owner_id

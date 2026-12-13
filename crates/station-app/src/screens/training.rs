@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use card_rs::Variant;
 use card_rs::leptos::{Card, Content, Footer, Header as PanelHeader, Title};
 
-use crate::api::{self, Card, Project, Queue, ReviewOutcome};
+use crate::api::{self, Card, HelperCard, HelperSet, Project, Queue, ReviewOutcome};
 use crate::app::Screen;
 use crate::screens::Header;
 use crate::settings::Settings;
@@ -25,6 +25,10 @@ pub fn Training(
     set_settings: WriteSignal<Settings>,
 ) -> impl IntoView {
     let (cards, set_cards) = signal(Vec::<Card>::new());
+    let (helpers, set_helpers) = signal(Vec::<HelperCard>::new());
+    // The card whose helpers are loaded or loading; a re-render must not
+    // fetch the same card again.
+    let (helpers_for, set_helpers_for) = signal(String::new());
     let (stats, set_stats) = signal(crate::api::Stats::default());
     let (position, set_position) = signal(0usize);
     let (flipped, set_flipped) = signal(false);
@@ -46,6 +50,8 @@ pub fn Training(
             let size = settings.get_untracked().session_size;
             set_loaded.set(false);
             set_error.set(String::new());
+            set_helpers.set(Vec::new());
+            set_helpers_for.set(String::new());
             set_position.set(0);
             set_flipped.set(false);
             set_advancing.set(false);
@@ -79,6 +85,41 @@ pub fn Training(
     let total = move || cards.get().len();
     let current = move || cards.get().get(position.get()).cloned();
     let finished = move || loaded.get() && position.get() >= total();
+
+    // The helper panel follows the card on the table. It is a read-only
+    // foothold, not a card: the API returns at most two words from the same
+    // dictionary, and a dismissed word stays dismissed for this browser.
+    let helper_project_id = project.id.clone();
+    Effect::new(move |_| {
+        let Some(card) = current() else {
+            set_helpers.set(Vec::new());
+            return;
+        };
+        let settings_value = settings.get();
+        let dismissed = settings_value
+            .helper_choices
+            .get(&card.word_id)
+            .is_some_and(|choice| choice == "dismissed");
+        if !settings_value.show_helpers || dismissed {
+            set_helpers.set(Vec::new());
+            return;
+        }
+        if helpers_for.get_untracked() == card.word_id {
+            return;
+        }
+        set_helpers_for.set(card.word_id.clone());
+        set_helpers.set(Vec::new());
+        let project_id = helper_project_id.clone();
+        let word_id = card.word_id.clone();
+        leptos::task::spawn_local(async move {
+            let path = format!("/api/projects/{project_id}/words/{word_id}/helpers");
+            if let Ok(set) = api::get::<HelperSet>(&path).await
+                && helpers_for.get_untracked() == word_id
+            {
+                set_helpers.set(set.helpers);
+            }
+        });
+    });
 
     // A component's children are an FnOnce closure, which would otherwise
     // move the name out of the render closure's environment on every
@@ -311,6 +352,60 @@ pub fn Training(
                                     })}
                             </div>
                         </div>
+                        {move || {
+                            let list = helpers.get();
+                            if list.is_empty() {
+                                return None;
+                            }
+                            let word_id = current().map(|card| card.word_id).unwrap_or_default();
+                            let kept = settings
+                                .get()
+                                .helper_choices
+                                .get(&word_id)
+                                .is_some_and(|choice| choice == "kept");
+                            let dismiss_id = word_id.clone();
+                            let keep_id = word_id;
+                            Some(view! {
+                                <div class="training-helpers">
+                                    <p class="helper-note">"Helper, not a card"</p>
+                                    <ul class="helper-list">
+                                        {list
+                                            .into_iter()
+                                            .map(|helper| {
+                                                view! {
+                                                    <li class="helper">
+                                                        <span class="helper-hanzi">{helper.hanzi}</span>
+                                                        {helper
+                                                            .pinyin
+                                                            .map(|pinyin| view! { <span class="helper-pinyin">{pinyin}</span> })}
+                                                        {helper
+                                                            .gloss
+                                                            .map(|gloss| view! { <span class="helper-gloss">{gloss}</span> })}
+                                                        <span class="helper-kind">{helper.kind}</span>
+                                                        <span class="helper-reason">{helper.reason}</span>
+                                                    </li>
+                                                }
+                                            })
+                                            .collect::<Vec<_>>()}
+                                    </ul>
+                                    <div class="row">
+                                        <button on:click=move |_| {
+                                            set_settings.update(|value| {
+                                                value.helper_choices.insert(dismiss_id.clone(), "dismissed".to_owned());
+                                            });
+                                            settings.get_untracked().save();
+                                            set_helpers.set(Vec::new());
+                                        }>"Dismiss"</button>
+                                        <button on:click=move |_| {
+                                            set_settings.update(|value| {
+                                                value.helper_choices.insert(keep_id.clone(), "kept".to_owned());
+                                            });
+                                            settings.get_untracked().save();
+                                        }>{if kept { "Kept" } else { "Keep" }}</button>
+                                    </div>
+                                </div>
+                            })
+                        }}
                         <p class="hint">{move || if flipped.get() { "How well did you know it?" } else { "Tap the card to flip" } }</p>
                         <div class="ratings">
                             <button class="rate again" disabled=move || advancing.get() on:click=rate("again")>"Again"</button>

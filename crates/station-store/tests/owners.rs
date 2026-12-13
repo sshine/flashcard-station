@@ -350,6 +350,52 @@ async fn helper_cards_are_footholds_from_one_owners_dictionary() {
     );
 }
 
+/// A component helper comes from the shared decomposition table when the
+/// component is also one of the learner's words: 好 -> 女 is a semantic
+/// foothold, not an invented etymology.
+#[tokio::test]
+async fn a_component_helper_comes_from_the_decomposition_table() {
+    let Some(pool) = pool().await else {
+        skipped("the component helper");
+        return;
+    };
+    let user = sign_in(&pool, &unique("components"), None, None)
+        .await
+        .expect("sign in");
+    let project = list_projects(&pool, user.id).await.expect("projects")[0].id;
+    let sliced = SlicedDump {
+        sentences: vec![SlicedSentence {
+            text: "我很好，女。".to_owned(),
+            words: vec![
+                "我".to_owned(),
+                "很".to_owned(),
+                "好".to_owned(),
+                "女".to_owned(),
+            ],
+        }],
+    };
+    index_dump(&pool, user.id, project, "我很好，女。", &sliced, false)
+        .await
+        .expect("index the words");
+    let words = words_of_project(&pool, user.id, project)
+        .await
+        .expect("the dictionary");
+    let target = words
+        .iter()
+        .find(|word| word.hanzi == "好")
+        .expect("好 is in the dictionary");
+    let helpers = word_helpers(&pool, user.id, project, target.word_id)
+        .await
+        .expect("好's helpers");
+    assert!(
+        helpers
+            .helpers
+            .iter()
+            .any(|helper| helper.word.hanzi == "女" && helper.kind == "component"),
+        "女 is a semantic component of 好: {helpers:?}"
+    );
+}
+
 /// A session-first account (a fixture or a signed cookie for a subject the
 /// database has not seen) gets an empty workspace. It must not adopt the
 /// pre-migration archive by arriving before the owner's real OIDC login.

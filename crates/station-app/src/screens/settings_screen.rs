@@ -26,6 +26,10 @@ pub fn SettingsScreen(
         set_settings.update(|value| value.show_definition = !value.show_definition);
         settings.get_untracked().save();
     };
+    let toggle_helpers = move |_| {
+        set_settings.update(|value| value.show_helpers = !value.show_helpers);
+        settings.get_untracked().save();
+    };
 
     // The project manager. The server already speaks CRUD under /api/projects;
     // this is the screen that finally says it aloud.
@@ -120,6 +124,14 @@ pub fn SettingsScreen(
                             on:change=toggle_definition
                         />
                         " Show definition"
+                    </label>
+                    <label>
+                        <input
+                            type="checkbox"
+                            prop:checked=move || settings.get().show_helpers
+                            on:change=toggle_helpers
+                        />
+                        " Show helper cards"
                     </label>
                     <label>
                         "Cards per set "

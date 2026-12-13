@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  count(*) AS \"occurrences!\",\n                  EXISTS (\n                      SELECT 1 FROM cards c\n                      WHERE c.project_id = $1 AND c.word_id = w.id\n                        AND c.last_review IS NOT NULL\n                  ) AS \"known!\"\n           FROM word_occurrences o\n           JOIN words w ON w.id = o.word_id\n           JOIN projects p ON p.id = o.project_id\n           WHERE o.project_id = $1 AND p.owner_id = $2\n           GROUP BY w.id\n           ORDER BY w.hanzi ASC",
+  "query": "SELECT w.id AS word_id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  count(o.sentence_id) AS \"occurrences!\",\n                  EXISTS (\n                      SELECT 1 FROM cards c\n                      WHERE c.user_id = p.owner_id AND c.word_id = w.id\n                        AND c.last_review IS NOT NULL\n                  ) AS \"known!\"\n           FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           JOIN words w ON w.id = pw.word_id\n           LEFT JOIN word_occurrences o\n                  ON o.project_id = pw.project_id AND o.word_id = pw.word_id\n                 AND o.dump_id IN (SELECT id FROM dumps WHERE unloaded_at IS NULL)\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL\n           GROUP BY w.id, p.owner_id\n           ORDER BY w.hanzi ASC",
   "describe": {
     "columns": [
       {
@@ -99,5 +99,5 @@
       null
     ]
   },
-  "hash": "fea7412ed9bd60d8f00bb4fff45fa0429278fad98a915b089cb634d007ee0ed5"
+  "hash": "58f17c9bb32ed6ce87dc9900ede1d8b8f847ea3d4390d52d7c7c5ab4b7977faa"
 }
