@@ -8,6 +8,7 @@
 //! same subject distinct, and the expiry is the only revocation there is —
 //! clearing the cookie is the logout.
 
+use axum::http::{HeaderMap, header};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{Duration, Utc};
@@ -62,6 +63,22 @@ pub fn verify(key: &[u8; 32], value: &str) -> Option<String> {
     // verify_slice compares in constant time.
     mac.verify_slice(&tag).ok()?;
     Some(subject.to_owned())
+}
+
+/// The landing page's login state: a request whose cookie jar holds a
+/// session this key signed.
+///
+/// The guard asks the same question to decide whether to redirect, and keeps
+/// its own reader — that is where a second user's subject will be read out.
+/// This reader needs only a yes or no, and the front page is its one caller.
+pub fn signed_in(headers: &HeaderMap, key: &[u8; 32]) -> bool {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|header| header.split(';'))
+        .filter_map(|pair| cookie::Cookie::parse_encoded(pair.trim()).ok())
+        .any(|cookie| cookie.name() == SESSION_COOKIE && verify(key, cookie.value()))
 }
 
 /// An HMAC of `body`, hex-encoded: no timing side channel, because
@@ -155,5 +172,22 @@ mod tests {
         let key = [7u8; 32];
         let stale = mint(&key, -1, "user-42");
         assert!(verify(&key, &stale).is_none());
+    }
+
+    /// The landing page's reader: the cookie a browser sends back, exactly
+    /// as a browser sends it, is the login state.
+    #[test]
+    fn a_request_carrying_a_minted_cookie_is_signed_in() {
+        let key = [7u8; 32];
+        let value = mint(&key, 30);
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            axum::http::HeaderValue::from_str(&format!("{SESSION_COOKIE}={value}"))
+                .expect("a cookie header is ascii"),
+        );
+        assert!(signed_in(&headers, &key));
+        assert!(!signed_in(&headers, &[8u8; 32]));
+        assert!(!signed_in(&HeaderMap::new(), &key));
     }
 }
