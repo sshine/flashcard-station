@@ -533,6 +533,88 @@ mod tests {
         assert!(html(alice_index).await.contains(&shared));
     }
 
+    /// The agent page shows dialogue hints under their own heading, with the
+    /// signal and evidence, and never as an error or a review.
+    #[tokio::test]
+    async fn the_agent_page_lists_dialogue_hints_separately() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the agent page's dialogue hints");
+            return;
+        };
+        let subject = crate::testdb::unique("hinted");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let cookie = cookie(&key, &subject);
+
+        // The first request provisions the account and its "Main".
+        let listed = app
+            .clone()
+            .oneshot(get_request("/api/projects", Some(&cookie)))
+            .await
+            .expect("list the projects");
+        let projects = json(listed).await;
+        let project_id = projects[0]["id"]
+            .as_str()
+            .expect("a project id")
+            .parse::<uuid::Uuid>()
+            .expect("a uuid");
+
+        // Stand in for the worker's dialogue ingest: one indexed dump, one
+        // validated hint, no review.
+        let user = station_store::resolve_user(&pool, &subject)
+            .await
+            .expect("the account provisioned by the first request");
+        let sliced = station_store::SlicedDump {
+            sentences: vec![station_store::SlicedSentence {
+                text: "我学习中文。".to_owned(),
+                words: vec!["我".to_owned(), "学习".to_owned(), "中文".to_owned()],
+            }],
+        };
+        let indexed =
+            station_store::index_dump(&pool, user.id, project_id, "我学习中文。", &sliced, true)
+                .await
+                .expect("index the dialogue");
+        let targets = station_store::dump_hint_targets(&pool, user.id, indexed.dump_id)
+            .await
+            .expect("the dialogue's words");
+        let study = targets
+            .iter()
+            .find(|target| target.hanzi == "学习")
+            .expect("学习 is in the dialogue");
+        station_store::insert_hints(
+            &pool,
+            user.id,
+            project_id,
+            indexed.dump_id,
+            &[station_store::WordHintDraft {
+                word_id: study.word_id,
+                signal: "repeated".to_owned(),
+                confidence: 0.8,
+                evidence: "我学习，学习中文。".to_owned(),
+            }],
+        )
+        .await
+        .expect("store the hint");
+
+        let page = app
+            .oneshot(get_request("/agents/Main", Some(&cookie)))
+            .await
+            .expect("the agent page");
+        assert_eq!(page.status(), StatusCode::OK);
+        let page = html(page).await;
+        assert!(
+            page.contains("Suspected difficult"),
+            "hints have their own heading: {page}"
+        );
+        assert!(page.contains("学习"));
+        assert!(page.contains("repeated"));
+        assert!(
+            page.contains("not reviews"),
+            "the page says a hint is not a review"
+        );
+    }
+
     /// The state every test serves from: a real pool, a model that is never
     /// asked anything, and a provider URL that is never reached unless the
     /// test Is the login round trip.

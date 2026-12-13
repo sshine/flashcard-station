@@ -4,8 +4,9 @@
 //! The first page is the phone menu: instructions that make the visitor into
 //! a Chinese language tutor, and the signed-in person's projects, most
 //! recently fed first. The second is the operator's manual for one of those
-//! projects: the HSK rules, the project's vocabulary, and its sentences as
-//! material.
+//! projects: the HSK rules, the project's vocabulary, its sentences as
+//! material, and — separately, because they are not reviews — any words an
+//! opt-in dialogue analysis suspected were difficult.
 //!
 //! Both pages sit behind the session guard. They quote one person's
 //! vocabulary, so a stranger — model or not — gets a login, and another
@@ -111,6 +112,9 @@ pub async fn project(
     let histogram = station_store::hsk_histogram(&state.pool, user.id, project.id)
         .await
         .map_err(internal)?;
+    let hints = station_store::project_hints(&state.pool, user.id, project.id, 50)
+        .await
+        .map_err(internal)?;
     let stats = station_store::stats(&state.pool, user.id, project.id, chrono::Utc::now())
         .await
         .map_err(internal)?;
@@ -179,6 +183,31 @@ pub async fn project(
 
         h2 { "The vocabulary's HSK distribution" }
         pre { (levels) }
+
+        @if !hints.is_empty() {
+            h2 { "Suspected difficult (dialogue hints)" }
+            p {
+                "These words come from an opt-in analysis of conversations the owner took part"
+                " in. They are suspicions with signals, not reviews: do not call them mistakes,"
+                " lapses or failed reviews. Build practice around the ones with evidence."
+            }
+            ul {
+                @for hint in &hints {
+                    li {
+                        (hint.hanzi)
+                        @if let Some(pinyin) = &hint.pinyin {
+                            " (" (pinyin) ")"
+                        }
+                        @if let Some(gloss) = &hint.gloss {
+                            " — " (gloss)
+                        }
+                        " · " (hint.signal)
+                        " · confidence " (format!("{:.2}", hint.confidence))
+                        " · “" (hint.evidence) "”"
+                    }
+                }
+            }
+        }
 
         h2 { "Sentences to draw on" }
         p { "Lines from the project's material, most recent first. Reuse them, vary them, ask about them." }
