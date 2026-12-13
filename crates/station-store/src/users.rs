@@ -52,7 +52,7 @@ pub async fn sign_in(
         .await?;
         return Ok(user);
     }
-    create_user(pool, subject, email, name).await
+    create_user(pool, subject, email, name, true).await
 }
 
 /// The account a valid session names, created on the spot when the database
@@ -60,11 +60,13 @@ pub async fn sign_in(
 ///
 /// A signed cookie proves the provider vouched for this subject, so a missing
 /// row is a reset database or a row that was never written — not an
-/// unauthorised visitor. It gets the same first-login treatment.
+/// unauthorised visitor. It gets an account and a workspace, but not the
+/// legacy archive: only a real OIDC login adopts that, so a test fixture or a
+/// colleague cannot take the owner's history by arriving first.
 pub async fn resolve_user(pool: &PgPool, subject: &str) -> Result<User, StoreError> {
     match user_by_subject(pool, subject).await? {
         Some(user) => Ok(user),
-        None => create_user(pool, subject, None, None).await,
+        None => create_user(pool, subject, None, None, false).await,
     }
 }
 
@@ -80,9 +82,13 @@ pub async fn user_by_subject(pool: &PgPool, subject: &str) -> Result<Option<User
     Ok(user)
 }
 
-/// Creates an account and its workspace in one transaction: the user row, the
-/// adoption of any legacy data, and the default project either all land or
-/// none do.
+/// Creates an account and its workspace in one transaction: the user row, any
+/// legacy adoption, and the default project either all land or none do.
+///
+/// `adopt` is true only for a real OIDC sign-in. A session-first account (a
+/// test fixture, or a signed cookie for a subject the database has not seen)
+/// gets an empty workspace, so it cannot claim the pre-migration archive by
+/// being the first request.
 ///
 /// Two requests can race a first login. The loser's INSERT conflicts, and by
 /// the time it unblocks the winner's transaction has committed — including
@@ -92,6 +98,7 @@ async fn create_user(
     subject: &str,
     email: Option<&str>,
     name: Option<&str>,
+    adopt: bool,
 ) -> Result<User, StoreError> {
     let mut tx: Transaction<'_, Postgres> = pool.begin().await?;
     let inserted = sqlx::query_as!(
@@ -120,7 +127,9 @@ async fn create_user(
         return Ok(user);
     };
 
-    adopt_legacy(&mut tx, user.id).await?;
+    if adopt {
+        adopt_legacy(&mut tx, user.id).await?;
+    }
     seed_default_project_in(&mut tx, user.id).await?;
     tx.commit().await?;
     Ok(user)

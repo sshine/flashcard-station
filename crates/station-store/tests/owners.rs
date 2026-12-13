@@ -205,6 +205,45 @@ async fn the_dictionary_cache_is_shared_but_words_are_not() {
     );
 }
 
+/// A session-first account (a fixture or a signed cookie for a subject the
+/// database has not seen) gets an empty workspace. It must not adopt the
+/// pre-migration archive by arriving before the owner's real OIDC login.
+#[tokio::test]
+async fn a_session_first_account_does_not_adopt_the_legacy_archive() {
+    let Some(pool) = pool().await else {
+        skipped("session-first non-adoption");
+        return;
+    };
+    let legacy = user_by_subject(&pool, station_store::LEGACY_SUBJECT)
+        .await
+        .expect("look up the legacy user")
+        .expect("migration 0005 creates it");
+    let legacy_project = create_project(&pool, legacy.id, &unique("Unclaimed project"))
+        .await
+        .expect("legacy project");
+
+    let fixture = resolve_user(&pool, &unique("fixture"))
+        .await
+        .expect("a session-first account");
+    assert!(
+        project_by_id(&pool, fixture.id, legacy_project.id)
+            .await
+            .expect("read the legacy project")
+            .is_none(),
+        "a session-first account does not take the legacy archive"
+    );
+    assert!(
+        project_by_id(&pool, legacy.id, legacy_project.id)
+            .await
+            .expect("read the legacy project as legacy")
+            .is_some(),
+        "the legacy archive stays with the legacy owner"
+    );
+    station_store::delete_project(&pool, legacy.id, legacy_project.id)
+        .await
+        .expect("clean up the unclaimed project");
+}
+
 /// The pre-migration archive moves to the first real account exactly once,
 /// and a later login leaves it there.
 #[tokio::test]
