@@ -11,7 +11,6 @@ use crate::settings::Settings;
 /// the clicks did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Screen {
-    Home,
     Paste,
     Projects,
     Training(api::Project),
@@ -30,7 +29,6 @@ impl Screen {
     /// The fragment this screen lives at.
     fn fragment(&self) -> String {
         match self {
-            Screen::Home => String::new(),
             Screen::Paste => "paste".to_owned(),
             Screen::Projects => "projects".to_owned(),
             Screen::Settings => "settings".to_owned(),
@@ -47,7 +45,9 @@ impl Screen {
 /// What a fragment names. Project-carrying routes carry only the id; the name
 /// comes from the API, so a cold link resolves it like any other fetch.
 enum Route {
-    Home,
+    /// `/app` with no fragment: the app's entry, which the API decides —
+    /// the paste screen, or the picker when the archive has no project yet.
+    Root,
     Paste,
     Projects,
     Settings,
@@ -61,7 +61,7 @@ enum Route {
 fn route_from_hash(hash: &str) -> Route {
     let fragment = hash.strip_prefix('#').unwrap_or(hash);
     match fragment {
-        "" => Route::Home,
+        "" => Route::Root,
         "paste" => Route::Paste,
         "projects" => Route::Projects,
         "settings" => Route::Settings,
@@ -80,7 +80,7 @@ fn route_from_hash(hash: &str) -> Route {
             if let Some(id) = other.strip_prefix("dictionary/") {
                 return Route::Dictionary(id.to_owned());
             }
-            Route::Home
+            Route::Root
         }
     }
 }
@@ -97,68 +97,89 @@ fn current_fragment() -> String {
 /// The whole client-side application.
 #[component]
 pub fn App() -> impl IntoView {
-    let (screen, set_screen) = signal(Screen::Home);
+    // The paste screen is the app's entry; a fragment names its own screen
+    // and a bare `/app` is decided by `Route::Root` below.
+    let (screen, set_screen) = signal(Screen::Paste);
+    // Whether the entry screen is known. A fragment names it synchronously;
+    // a bare `/app` asks the API first, and nothing renders until it answers.
+    let (started, set_started) = signal(false);
     // A write signal for every screen to save with; reading is a prop so a
     // settings change repaints the training screen too.
     let (settings, set_settings) = signal(Settings::load());
 
     // Entering a route is setting the screen; the effect below puts it into
     // the URL, and the listener follows the URL back.
-    let show = move |route: Route| match route {
-        Route::Home => set_screen.set(Screen::Home),
-        Route::Paste => set_screen.set(Screen::Paste),
-        Route::Projects => set_screen.set(Screen::Projects),
-        Route::Settings => set_screen.set(Screen::Settings),
-        Route::Loads(None) => set_screen.set(Screen::Loads(None)),
-        Route::Stats => set_screen.set(Screen::Stats),
-        Route::Load(dump_id) => set_screen.set(Screen::Load(dump_id)),
-        Route::Loads(Some(id)) => {
-            if let Screen::Loads(Some(current)) = screen.get_untracked()
-                && current.id == id
-            {
-                return;
-            }
-            leptos::task::spawn_local(async move {
-                match api::get::<Vec<api::Project>>("/api/projects").await {
-                    Ok(list) => match list.into_iter().find(|project| project.id == id) {
-                        Some(project) => set_screen.set(Screen::Loads(Some(project))),
-                        None => set_screen.set(Screen::Loads(None)),
-                    },
-                    Err(_) => set_screen.set(Screen::Loads(None)),
-                }
-            });
+    let show = move |route: Route| {
+        if !matches!(route, Route::Root) {
+            set_started.set(true);
         }
-        Route::Dictionary(id) => {
-            if let Screen::Dictionary(current) = screen.get_untracked()
-                && current.id == id
-            {
-                return;
+        match route {
+            Route::Root => {
+                leptos::task::spawn_local(async move {
+                    let entry = match api::get::<Vec<api::Project>>("/api/projects").await {
+                        // A station with no project yet has nothing to paste
+                        // into: the picker (and its hint) is the entry.
+                        Ok(projects) if projects.is_empty() => Screen::Projects,
+                        _ => Screen::Paste,
+                    };
+                    set_screen.set(entry);
+                    set_started.set(true);
+                });
             }
-            leptos::task::spawn_local(async move {
-                match api::get::<Vec<api::Project>>("/api/projects").await {
-                    Ok(list) => match list.into_iter().find(|project| project.id == id) {
-                        Some(project) => set_screen.set(Screen::Dictionary(project)),
-                        None => set_screen.set(Screen::Projects),
-                    },
-                    Err(_) => set_screen.set(Screen::Projects),
+            Route::Paste => set_screen.set(Screen::Paste),
+            Route::Projects => set_screen.set(Screen::Projects),
+            Route::Settings => set_screen.set(Screen::Settings),
+            Route::Loads(None) => set_screen.set(Screen::Loads(None)),
+            Route::Stats => set_screen.set(Screen::Stats),
+            Route::Load(dump_id) => set_screen.set(Screen::Load(dump_id)),
+            Route::Loads(Some(id)) => {
+                if let Screen::Loads(Some(current)) = screen.get_untracked()
+                    && current.id == id
+                {
+                    return;
                 }
-            });
-        }
-        Route::Training(id) => {
-            if let Screen::Training(current) = screen.get_untracked()
-                && current.id == id
-            {
-                return;
+                leptos::task::spawn_local(async move {
+                    match api::get::<Vec<api::Project>>("/api/projects").await {
+                        Ok(list) => match list.into_iter().find(|project| project.id == id) {
+                            Some(project) => set_screen.set(Screen::Loads(Some(project))),
+                            None => set_screen.set(Screen::Loads(None)),
+                        },
+                        Err(_) => set_screen.set(Screen::Loads(None)),
+                    }
+                });
             }
-            leptos::task::spawn_local(async move {
-                match api::get::<Vec<api::Project>>("/api/projects").await {
-                    Ok(list) => match list.into_iter().find(|project| project.id == id) {
-                        Some(project) => set_screen.set(Screen::Training(project)),
-                        None => set_screen.set(Screen::Projects),
-                    },
-                    Err(_) => set_screen.set(Screen::Projects),
+            Route::Dictionary(id) => {
+                if let Screen::Dictionary(current) = screen.get_untracked()
+                    && current.id == id
+                {
+                    return;
                 }
-            });
+                leptos::task::spawn_local(async move {
+                    match api::get::<Vec<api::Project>>("/api/projects").await {
+                        Ok(list) => match list.into_iter().find(|project| project.id == id) {
+                            Some(project) => set_screen.set(Screen::Dictionary(project)),
+                            None => set_screen.set(Screen::Projects),
+                        },
+                        Err(_) => set_screen.set(Screen::Projects),
+                    }
+                });
+            }
+            Route::Training(id) => {
+                if let Screen::Training(current) = screen.get_untracked()
+                    && current.id == id
+                {
+                    return;
+                }
+                leptos::task::spawn_local(async move {
+                    match api::get::<Vec<api::Project>>("/api/projects").await {
+                        Ok(list) => match list.into_iter().find(|project| project.id == id) {
+                            Some(project) => set_screen.set(Screen::Training(project)),
+                            None => set_screen.set(Screen::Projects),
+                        },
+                        Err(_) => set_screen.set(Screen::Projects),
+                    }
+                });
+            }
         }
     };
 
@@ -169,8 +190,12 @@ pub fn App() -> impl IntoView {
     });
 
     // And the other direction: a navigation writes its fragment, so a reload
-    // and a copied address land on the same screen.
+    // and a copied address land on the same screen. Nothing is written before
+    // the entry screen is known, so a bare `/app` never flashes `#paste`.
     Effect::new(move |_| {
+        if !started.get() {
+            return;
+        }
         let wanted = screen.get().fragment();
         if current_fragment() != wanted
             && let Some(window) = web_sys::window()
@@ -180,14 +205,17 @@ pub fn App() -> impl IntoView {
     });
 
     move || {
-        let screen_value = screen.get();
+        if !started.get() {
+            return view! {
+                <div class="screen">
+                    <p class="loading">"Loading…"</p>
+                </div>
+            }
+            .into_any();
+        }
         // into_any: each arm renders a different component, and every
         // component's `impl IntoView` is its own opaque type.
-        match screen_value {
-            Screen::Home => view! {
-                <screens::home::Home set_screen />
-            }
-            .into_any(),
+        match screen.get() {
             Screen::Paste => view! {
                 <screens::ingest::Paste set_screen settings />
             }

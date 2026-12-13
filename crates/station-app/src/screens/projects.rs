@@ -32,6 +32,19 @@ pub fn Projects(set_screen: WriteSignal<Screen>) -> impl IntoView {
             }
             .into_any();
         }
+        // The entry screen with no project to open: say so, and point at the
+        // screen that creates one rather than an empty list.
+        if list.is_empty() {
+            return view! {
+                <div class="screen">
+                    <Header title="Projects" set_screen />
+                    <p class="hint">
+                        "No projects yet. Create one in the settings."
+                    </p>
+                </div>
+            }
+            .into_any();
+        }
         view! {
             <div class="screen">
                 <Header title="Projects" set_screen />

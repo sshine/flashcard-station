@@ -251,7 +251,7 @@ pub fn Training(
                                 <button on:click=move |_| set_screen.set(Screen::Paste)>
                                     "Paste something new"
                                 </button>
-                                <button on:click=move |_| set_screen.set(Screen::Home)>
+                                <button on:click=move |_| set_screen.set(Screen::Projects)>
                                     "Back"
                                 </button>
                             </Footer>

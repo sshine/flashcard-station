@@ -1,7 +1,6 @@
-//! The screens: one file each, and a back button they share.
+//! The screens: one file each, and the bar they share.
 
 pub mod dictionary;
-pub mod home;
 pub mod ingest;
 pub mod load;
 pub mod loads;
@@ -14,19 +13,35 @@ use leptos::prelude::*;
 
 use crate::app::Screen;
 
-/// The bar every screen wears: a back arrow to the home screen, and the
-/// screen's name.
+/// The bar every screen wears: the screen's name and the app's own
+/// navigation. The landing page at `/` is the one entry; inside the app these
+/// are the four screens a session moves between.
 #[component]
 pub fn Header(
     title: &'static str,
     set_screen: leptos::prelude::WriteSignal<Screen>,
 ) -> impl IntoView {
+    let tabs = [
+        ("Paste", Screen::Paste),
+        ("Projects", Screen::Projects),
+        ("Stats", Screen::Stats),
+        ("Settings", Screen::Settings),
+    ];
     view! {
         <header>
-            <button class="back" on:click=move |_| set_screen.set(Screen::Home)>
-                <img src="/icons/back.svg" alt="back" class="icon"/>
-            </button>
             <h1>{title}</h1>
+            <nav class="tabs">
+                {tabs
+                    .into_iter()
+                    .map(|(label, target)| {
+                        view! {
+                            <button on:click=move |_| set_screen.set(target.clone())>
+                                {label}
+                            </button>
+                        }
+                    })
+                    .collect::<Vec<_>>()}
+            </nav>
         </header>
     }
 }

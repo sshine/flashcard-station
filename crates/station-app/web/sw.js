@@ -7,7 +7,7 @@
 // the bytes changed without the URL changing — and a phone in a car has no
 // hard-reload. The server sends `no-cache` on these paths, so the fetch is a
 // revalidation rather than a download.
-const CACHE = "flashcard-station-v5";
+const CACHE = "flashcard-station-v6";
 const SHELL = [
   "/",
   "/app",
@@ -16,7 +16,6 @@ const SHELL = [
   "/style.css",
   "/manifest.webmanifest",
   "/icons/icon.svg",
-  "/icons/back.svg",
 ];
 
 self.addEventListener("install", (event) => {
