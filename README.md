@@ -29,6 +29,13 @@ paste screen reads:
    lines, words into the signed-in person's dictionary, and one occurrence
    row per word linking it back to the sentence, the dump and the project it
    came from.
+1. **Dialogue hints** — only when the paste was marked "This is a
+   conversation I took part in". The sliced lines go back to the gateway,
+   which names the words that show a difficulty signal — repeated, asked
+   about, self-corrected, code-switched around, or avoided — with a bounded
+   quote and a confidence. The answer is validated against the dialogue's own
+   words; an invented word is dropped. A hint is a prior for ordering new
+   words, never a review, and a failed analysis leaves the ingest successful.
 1. **Enrichment** — every word the dictionary holds without pinyin is
    satisfied from the shared lookup cache where possible, and the rest are
    looked up in batches: pinyin, a short gloss, its character class, its HSK
@@ -37,7 +44,10 @@ paste screen reads:
 1. **The report** — what the paste did, in one line.
 
 A word only becomes a card when a training session first shows it, so
-indexing a movie does not flood the deck with its whole vocabulary.
+indexing a movie does not flood the deck with its whole vocabulary. A
+dialogue hint puts a suspected-difficult word earlier in that new pile while
+it has no real reviews; the weight decays to zero after three reviews, and
+FSRS itself is untouched.
 
 ## The screens
 
@@ -49,6 +59,8 @@ indexing a movie does not flood the deck with its whole vocabulary.
   login. It opens on the paste screen (the project picker when the archive
   has no project yet), with its own navigation between the paste screen, the
   project picker, the flashcards, the loads, the statistics and the settings.
+  The paste screen's checkbox says a paste is the learner's own conversation,
+  which is the only way dialogue analysis runs.
   The fragments (`#paste`, `#projects`, `#stats`, `#settings`, …) are the
   screens' URLs.
 - `/agents`, `/agents/{project}` — the agent-tutor pages: unstyled plain

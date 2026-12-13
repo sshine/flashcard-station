@@ -42,6 +42,14 @@ Migration `0005_multi_user` creates `users` and the cache, and gives the
 pre-existing archive to `legacy-owner`, which the first real login adopts
 exactly once.
 
+Dialogue hints live in their own `word_hints` table (`0008_dialogue_hints`),
+not in `reviews`. An opt-in analysis of a pasted conversation may name a word
+with a signal, confidence and bounded evidence; the pipeline validates it
+against the dialogue's own words before storing it. `hint_weight` in
+`station-store` is the only scheduling rule: confidence decays linearly over
+`HINT_DECAY_REVIEWS` (three) real reviews to zero, and it orders new words
+only. It never changes FSRS math, error counts, retention, lapses or streaks.
+
 ## Releasing
 
 CI does not build. `just push` builds and pushes the image and the chart
