@@ -1,0 +1,619 @@
+/* site.css — the page around the explainer at chinese.shine.town/how.
+ *
+ * The scenes are the workbook plates; this is the cover sheet and the
+ * transcript: warm paper, black ink, one vermilion accent, hairline rules,
+ * square corners, Inter for Latin, LXGW WenKai for the few Chinese glyphs,
+ * JetBrains Mono for labels and formulas. */
+
+@font-face {
+  font-family: "LXGW WenKai";
+  src: url("fonts/lxgw-wenkai.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #fbfaf4;
+  --paper: #fffdf8;
+  --panel: #f2efe5;
+  --ink: #141210;
+  --muted: #6b655b;
+  --faint: #9a9488;
+  --rule: #1c1916;
+  --hair: #d5cfc1;
+  --accent: #cf231c;
+  --accent-soft: #f6e4e0;
+  --sans: "Inter", "LXGW WenKai", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "LXGW WenKai", ui-monospace, monospace;
+  --cn: "LXGW WenKai", "Noto Serif CJK SC", serif;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+}
+
+.wrap {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 clamp(18px, 4vw, 48px);
+}
+
+.mono {
+  font-family: var(--mono);
+}
+.cn {
+  font-family: var(--cn);
+}
+
+/* --- top bar --------------------------------------------------------------- */
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 18px 0 15px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.topbar a {
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.topbar > span {
+  white-space: nowrap;
+}
+
+.topbar a:hover,
+.topbar a:focus-visible {
+  color: var(--accent);
+}
+
+.topbar .dot {
+  color: var(--accent);
+}
+
+/* --- masthead -------------------------------------------------------------- */
+
+.mast {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 40px);
+  padding: clamp(34px, 6vw, 74px) 0 clamp(24px, 4vw, 40px);
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.rail .no {
+  font-weight: 900;
+  font-size: 27px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--accent);
+}
+
+.rail .cn {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-size: 27px;
+  letter-spacing: 0.16em;
+  color: var(--accent);
+}
+
+.rail .line {
+  flex: 1;
+  width: 1px;
+  min-height: 70px;
+  background: var(--hair);
+}
+
+.kicker {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+h1 {
+  margin: 12px 0 0;
+  font-weight: 900;
+  font-size: clamp(2.5rem, 6.6vw, 5.2rem);
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  max-width: 14ch;
+}
+
+.standfirst {
+  margin: 22px 0 0;
+  max-width: 44em;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.1rem, 1.8vw, 1.4rem);
+  line-height: 1.5;
+}
+
+.standfirst b {
+  font-weight: 700;
+}
+
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 20px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.byline .chip {
+  border: 1px solid var(--hair);
+  background: var(--paper);
+  padding: 4px 9px;
+}
+
+.byline .chip.red {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* --- player ---------------------------------------------------------------- */
+
+.watch {
+  padding-bottom: clamp(28px, 4vw, 46px);
+}
+
+.watch-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  padding-bottom: 11px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.watch-head .l {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.explainer {
+  --explainer-accent: #cf231c;
+  --explainer-track: rgba(20, 18, 16, 0.12);
+  --explainer-rule: rgba(20, 18, 16, 0.32);
+  --explainer-mark: rgba(207, 35, 28, 0.14);
+  --explainer-frame: #fbfaf4;
+  margin: 0;
+}
+
+.how .explainer-stage {
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+
+.how .explainer-start {
+  border-radius: 2px;
+  background: var(--accent);
+  padding: 0.5em 1.25em 0.5em 0.9em;
+  font-family: var(--sans);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  box-shadow: 0 10px 30px rgba(20, 18, 16, 0.22);
+}
+
+.how .explainer-start:hover,
+.how .explainer-start:focus-visible {
+  background: #a91a15;
+}
+
+.how .explainer-controls {
+  padding: 4px 2px 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.how .explainer-bar {
+  height: 5px;
+  margin: 8px 0 4px;
+}
+
+.how .explainer-row {
+  gap: 4px;
+}
+
+.how .explainer-btn {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+}
+
+.how .explainer-btn:hover,
+.how .explainer-btn:focus-visible {
+  color: var(--accent);
+}
+
+.how .explainer-time {
+  font-variant-numeric: tabular-nums;
+  margin-left: 6px;
+  color: var(--ink);
+}
+
+.how .explainer-now {
+  font-family: var(--sans);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  opacity: 0.8;
+  margin-left: 10px;
+}
+
+.how .explainer-transcript {
+  max-width: none;
+  margin-top: 0;
+}
+
+.watch-note {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px 24px;
+  flex-wrap: wrap;
+  margin: 12px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
+.noscript {
+  border: 1px solid var(--hair);
+  background: var(--paper);
+  padding: 14px 16px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+/* --- the algorithms at a glance ------------------------------------------- */
+
+.summary {
+  padding: clamp(10px, 2vw, 22px) 0 clamp(34px, 5vw, 64px);
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  padding-bottom: 11px;
+  border-bottom: 2px solid var(--rule);
+}
+
+.section-head h2 {
+  margin: 0;
+  font-weight: 800;
+  font-size: clamp(1.5rem, 2.6vw, 2.1rem);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.section-head h2 .cn {
+  color: var(--accent);
+  font-weight: 400;
+  font-size: 1.12em;
+  margin: 0 0.06em;
+}
+
+.section-head .meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--hair);
+}
+
+.cell {
+  padding: 22px 26px 24px 0;
+  border-top: 1px solid var(--hair);
+}
+
+.cell:nth-child(even) {
+  padding-left: 28px;
+  padding-right: 0;
+  border-left: 1px solid var(--hair);
+}
+
+.cell:nth-child(-n + 2) {
+  border-top: 0;
+}
+
+.cell .k {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.cell h3 {
+  margin: 7px 0 8px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.cell p {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.cell p + p {
+  margin-top: 8px;
+}
+
+.cell b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.cell code,
+.transcript code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: var(--ink);
+  background: var(--panel);
+  padding: 1px 5px;
+}
+
+.cell .formula {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dotted var(--faint);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.cell .formula .c {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* --- transcript ------------------------------------------------------------ */
+
+.transcript {
+  padding-bottom: clamp(36px, 5vw, 64px);
+}
+
+.how .explainer-transcript {
+  counter-reset: chapter;
+  max-width: 44em;
+  margin-top: 26px;
+}
+
+.how .explainer-chapter {
+  counter-increment: chapter;
+  padding-top: 20px;
+  margin-top: 20px;
+  border-top: 1px solid var(--hair);
+}
+
+.how .explainer-chapter:first-child {
+  padding-top: 0;
+  margin-top: 0;
+  border-top: 0;
+}
+
+.how .explainer-chapter-title {
+  margin: 0 0 7px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.how .explainer-chapter-title::before {
+  content: counter(chapter, decimal-leading-zero) "  ";
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  vertical-align: 1px;
+}
+
+.how .explainer-chapter-title a {
+  text-decoration: none;
+}
+
+.how .explainer-chapter-title a:hover,
+.how .explainer-chapter-title a:focus-visible,
+.how .explainer-chapter.is-current .explainer-chapter-title a {
+  color: var(--accent);
+}
+
+.how .explainer-chapter p {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", "LXGW WenKai", serif;
+  font-size: 19px;
+  line-height: 1.62;
+  color: var(--ink);
+}
+
+.how .explainer-cue {
+  padding: 2px 1px;
+  border-radius: 1px;
+  cursor: pointer;
+}
+
+.how .explainer-cue:hover {
+  background: var(--accent-soft);
+}
+
+.how .explainer-cue.is-current {
+  background: var(--accent-soft);
+  box-shadow: 0 1px 0 var(--accent);
+}
+
+/* --- footer ---------------------------------------------------------------- */
+
+.foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px 28px;
+  flex-wrap: wrap;
+  padding: 22px 0 40px;
+  border-top: 2px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.foot a {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--accent);
+}
+
+.foot a:hover,
+.foot a:focus-visible {
+  color: var(--accent);
+}
+
+/* --- small screens --------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .topbar {
+    gap: 8px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+
+  .mast {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .rail {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .rail .cn {
+    writing-mode: horizontal-tb;
+    font-size: 22px;
+    letter-spacing: 0.1em;
+  }
+
+  .rail .line {
+    height: 1px;
+    width: auto;
+    min-height: 0;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cell,
+  .cell:nth-child(even) {
+    padding: 20px 0 22px;
+    border-left: 0;
+  }
+
+  .cell:nth-child(2) {
+    border-top: 1px solid var(--hair);
+  }
+
+  .how .explainer-now {
+    display: none;
+  }
+
+  .how .explainer-controls {
+    font-size: 10.5px;
+  }
+
+  .how .explainer-chapter p {
+    font-size: 18px;
+  }
+}
+
+@media print {
+  .watch,
+  .topbar,
+  .foot {
+    display: none;
+  }
+}

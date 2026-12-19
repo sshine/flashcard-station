@@ -86,6 +86,11 @@ the words, cards and reviews stay for the restore.
   HSK rules, the words recent Again and Hard reviews say to emphasise, the
   project's vocabulary and its sentences. Both sit behind the session: they
   quote one person's vocabulary.
+- `/how` — the narrated explainer, "How the station remembers": seven
+  print-workbook chapters on the algorithms themselves — FSRS-6, the forgetting
+  curve, dialogue hints, component ordering, helper cards and the holdout. It
+  is public, needs no session, and ships with its own narration and font
+  subsets (see [`explainer/README.md`](explainer/README.md)).
 - `/auth/device` — sign in a second screen without a password: it shows a QR
   and a short code, a browser that is already signed in approves it, and the
   waiting browser receives its own session. Pending logins live in Postgres,

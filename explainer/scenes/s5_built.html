@@ -1,0 +1,252 @@
+<!doctype html>
+<html>
+<head>
+<link rel="stylesheet" href="../lib/scene.css">
+<script src="../lib/clock.js"></script>
+<meta charset="utf-8">
+<title>How 好 is built</title>
+<script src="../lib/anim.js"></script>
+<link rel="preload" as="font" href="../fonts/lxgw-wenkai.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/inter.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/jetbrains-mono.woff2" crossorigin>
+<style>
+  .bigbox { position:absolute; }
+  .bigbox .cell { position:absolute; left:0; top:0; right:0; bottom:0; }
+  .bigbox .pinyin { position:absolute; left:-30px; right:-30px; text-align:center; font-family:var(--sans); font-size:27px; color:var(--muted); }
+  .bigbox .gloss { position:absolute; left:-30px; right:-30px; text-align:center; font-family:var(--sans); font-size:27px; font-weight:700; color:var(--ink); }
+  .rolechip { position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap; }
+  .op { position:absolute; top:348px; font-family:var(--sans); font-weight:800; font-size:46px; color:var(--accent); text-align:center; }
+  #opPlus { left:366px; width:48px; }
+  #opEq { left:632px; width:48px; }
+
+  #compounds { position:absolute; left:656px; top:566px; width:290px; text-align:center; font-family:var(--sans); font-size:22px; color:var(--muted); }
+  #compounds b { font-family:var(--cn); font-weight:400; font-size:27px; color:var(--accent); }
+  #strokes { position:absolute; left:656px; top:600px; width:290px; text-align:center; font-family:var(--mono); font-size:14px; letter-spacing:0.14em; text-transform:uppercase; color:var(--faint); }
+
+  #also { position:absolute; left:160px; top:654px; width:790px; }
+  #also .hd { display:flex; align-items:baseline; justify-content:space-between; }
+  #also .hd .t { font-family:var(--sans); font-weight:800; font-size:29px; }
+  #also .hd .t .cn { color:var(--accent); font-weight:400; font-size:38px; margin-left:6px; }
+  #also .hd .n { font-family:var(--mono); font-size:13px; letter-spacing:0.16em; color:var(--muted); }
+  #also .tiles { display:flex; gap:10px; margin-top:20px; }
+  #also .tile { width:104px; height:146px; padding:14px 4px 8px; }
+  #also .tile .glyph { font-size:60px; }
+  #also .tile .py { margin-top:8px; font-size:16px; }
+  #also .tile .gl { margin-top:2px; font-size:15px; }
+  #also .note { margin-top:14px; font-family:var(--sans); font-size:19px; color:var(--muted); }
+  #also .note b { color:var(--accent); font-weight:400; font-family:var(--cn); font-size:24px; }
+
+  #rightcol { position:absolute; left:1000px; top:236px; width:836px; }
+  .rblock { position:absolute; left:0; width:836px; }
+  .aid { top:0; }
+  .aid .label { margin-bottom:10px; }
+  .aid .q { font-family:Georgia, "Times New Roman", serif; font-style:italic; font-size:31px; line-height:1.35; color:var(--ink); }
+  .aid .q b { font-style:normal; font-weight:700; }
+  .aid .q .cn { font-style:normal; color:var(--accent); font-size:35px; margin:0 2px; }
+  .aid .dotted { margin-top:14px; }
+  .score { top:116px; }
+  .score .formula { margin-top:10px; font-size:23px; line-height:1.7; }
+  .score .formula .c { color:var(--accent); font-weight:600; }
+  .score .note { margin-top:8px; font-family:var(--mono); font-size:14px; color:var(--faint); letter-spacing:0.02em; }
+  .weights { top:342px; }
+  .wrow { display:flex; align-items:center; gap:14px; margin-top:10px; }
+  .wrow .k { width:120px; font-family:var(--mono); font-size:14px; font-weight:600; letter-spacing:0.13em; text-transform:uppercase; }
+  .wrow .track { flex:1; height:10px; background:#ede9de; }
+  .wrow .fill { height:10px; }
+  .wrow .v { width:62px; text-align:right; font-family:var(--mono); font-size:17px; font-weight:600; }
+  .gate { top:506px; }
+  .gate .row { display:flex; align-items:center; gap:12px; margin-top:10px; }
+  .gate .hiddenrad { width:54px; height:54px; border:1.5px dashed var(--faint); display:flex; align-items:center; justify-content:center; font-family:var(--cn); font-size:32px; color:var(--muted); }
+  .gate .mini { width:44px; height:44px; border:1px solid #cfc8b9; background:var(--paper); display:flex; align-items:center; justify-content:center; font-family:var(--cn); font-size:29px; }
+  .gate .mini.on { border-color:var(--accent); }
+  .gate .arrow { color:var(--faint); font-size:20px; }
+  .gate .dots { display:flex; gap:6px; margin-left:6px; }
+  .gate .dot { width:12px; height:12px; border-radius:50%; border:1.5px solid var(--ink); }
+  .gate .dot.on { background:var(--accent); border-color:var(--accent); }
+  .gate .unlock { margin-left:8px; font-family:var(--mono); font-size:13px; font-weight:600; letter-spacing:0.12em; color:var(--accent); text-transform:uppercase; }
+  .gate .cap { margin-top:10px; font-family:var(--sans); font-size:18px; line-height:1.35; color:var(--muted); }
+  .gate .cap b { color:var(--ink); }
+  .hair { position:absolute; left:0; width:836px; height:1px; background:#d5cfc1; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="rail" id="rail">
+    <div class="num">05</div>
+    <div class="cn">结构</div>
+    <div class="foot">how it remembers</div>
+  </aside>
+
+  <header class="mast" id="mast">
+    <div class="kicker">Spaced repetition · <b>05 / 07</b> — how a word is built</div>
+    <div class="headline">How <span class="cn" style="color:var(--ink)">好</span> is built</div>
+    <div class="thick" id="mastrule" style="margin-top:22px"></div>
+  </header>
+
+  <!-- 女 -->
+  <div class="bigbox hidden0" id="boxNu" style="left:160px; top:286px; width:180px; height:180px;">
+    <div class="hzbox cell" style="width:180px; height:180px;"><span class="glyph" style="font-size:128px">女</span></div>
+    <div class="pinyin" style="top:194px">nǚ</div>
+    <div class="gloss" style="top:228px">woman</div>
+  </div>
+  <div class="rolechip hidden0" id="chipNu" style="left:250px; top:566px;"><span class="pill red">semantic · 0.9</span></div>
+
+  <div class="op hidden0" id="opPlus">+</div>
+
+  <!-- 子 -->
+  <div class="bigbox hidden0" id="boxZi" style="left:424px; top:286px; width:180px; height:180px;">
+    <div class="hzbox cell" style="width:180px; height:180px;"><span class="glyph" style="font-size:128px">子</span></div>
+    <div class="pinyin" style="top:194px">zǐ</div>
+    <div class="gloss" style="top:228px">child</div>
+  </div>
+  <div class="rolechip hidden0" id="chipZi" style="left:514px; top:566px;"><span class="pill dark">phonetic · 0.6</span></div>
+
+  <div class="op hidden0" id="opEq">=</div>
+
+  <!-- 好 -->
+  <div class="bigbox hidden0" id="boxHao" style="left:692px; top:274px; width:204px; height:204px;">
+    <div class="hzbox red cell" style="width:204px; height:204px;"><span class="glyph" style="font-size:148px">好</span></div>
+    <div class="pinyin" id="pyHao" style="top:214px">hǎo</div>
+    <div class="gloss" id="glHao" style="top:248px">good</div>
+  </div>
+  <div id="compounds" class="hidden0">in compounds <b>你好</b> · <b>好吃</b></div>
+  <div id="strokes" class="hidden0">6 strokes</div>
+
+  <!-- Also with 口 -->
+  <div id="also" class="hidden0">
+    <div class="thick"></div>
+    <div class="hd" style="margin-top:16px" id="alsohd">
+      <span class="t">Also with <span class="cn">口</span></span>
+      <span class="n">7 IN THE SEED TABLE · ALL SEMANTIC</span>
+    </div>
+    <div class="tiles" id="tiles">
+      <div class="tile" data-i="0"><div class="glyph">吗</div><div class="py">ma</div><div class="gl">particle</div></div>
+      <div class="tile" data-i="1"><div class="glyph">吃</div><div class="py">chī</div><div class="gl">eat</div></div>
+      <div class="tile" data-i="2"><div class="glyph">喝</div><div class="py">hē</div><div class="gl">drink</div></div>
+      <div class="tile" data-i="3"><div class="glyph">唱</div><div class="py">chàng</div><div class="gl">sing</div></div>
+      <div class="tile" data-i="4"><div class="glyph">叫</div><div class="py">jiào</div><div class="gl">call</div></div>
+      <div class="tile" data-i="5"><div class="glyph">问</div><div class="py">wèn</div><div class="gl">ask</div></div>
+      <div class="tile" data-i="6"><div class="glyph">听</div><div class="py">tīng</div><div class="gl">listen</div></div>
+    </div>
+    <div class="note" id="alsonote">meaning travels furthest: <b>口</b> is the semantic component of all seven.</div>
+  </div>
+
+  <!-- Right column -->
+  <div id="rightcol">
+    <div class="rblock aid hidden0" id="aid">
+      <div class="label red">memory aid</div>
+      <div class="q">A <span class="cn">女</span> and her child <span class="cn">子</span> — <b>good</b>.</div>
+      <div class="dotted"></div>
+    </div>
+
+    <div class="hair hidden0" id="h1" style="top:104px"></div>
+
+    <div class="rblock score hidden0" id="score">
+      <div class="label red">the score · new words only</div>
+      <div class="formula">
+        score(w) = freq(w)<br>
+        &nbsp;&nbsp;+ <span class="c">0.25</span> · Σ freq(compounds containing w)<br>
+        &nbsp;&nbsp;+ <span class="c">0.50</span> · Σ value(character)
+      </div>
+      <div class="note">value recurses: decay ×0.5, depth ≤ 8, cycle-guarded</div>
+    </div>
+
+    <div class="hair hidden0" id="h2" style="top:326px"></div>
+
+    <div class="rblock weights hidden0" id="weights">
+      <div class="label">each edge carries a role and a confidence</div>
+      <div class="wrow" data-w="0"><span class="k">semantic</span><div class="track"><div class="fill" style="background:var(--accent)"></div></div><span class="v">1.00</span></div>
+      <div class="wrow" data-w="1"><span class="k">phonetic</span><div class="track"><div class="fill" style="background:var(--ink)"></div></div><span class="v">0.35</span></div>
+      <div class="wrow" data-w="2"><span class="k">structural</span><div class="track"><div class="fill" style="background:#8a8478"></div></div><span class="v">0.10</span></div>
+    </div>
+
+    <div class="hair hidden0" id="h3" style="top:490px"></div>
+
+    <div class="rblock gate hidden0" id="gate">
+      <div class="label red">a radical is not a card yet</div>
+      <div class="row">
+        <div class="hiddenrad">犭</div>
+        <span class="arrow">←</span>
+        <div class="mini" id="mMao">猫</div>
+        <div class="mini" id="mGou">狗</div>
+        <div class="mini" id="mLang">狼</div>
+        <div class="dots"><div class="dot" id="d1"></div><div class="dot" id="d2"></div><div class="dot" id="d3"></div></div>
+        <span class="unlock" id="unlock" style="opacity:0">card unlocked</span>
+      </div>
+      <div class="cap">A component card enters the queue only after <b>3</b> of its characters are in your study set. Until then, <b>hidden grouping signal</b>.</div>
+    </div>
+  </div>
+
+  <div class="credit">chinese.shine.town · component ordering</div>
+</div>
+
+<script>
+(function () {
+  const tiles = [...document.querySelectorAll("#tiles .tile")];
+  const weights = [...document.querySelectorAll("#weights .wrow")];
+  const fills = weights.map((r) => r.querySelector(".fill"));
+  const PCT = [100, 35, 10];
+  window.render = function () {
+    enter("rail", -800, 400, 14);
+    enter("mast", -800, 400, 22);
+    fadeIn("mastrule", 100, 700);
+
+    // 好 enters when the tutor says it, at 4.8s.
+    pop("boxHao", 4650, 700);
+    fadeIn("pyHao", 5100, 500);
+    fadeIn("glHao", 5400, 500);
+    fadeIn("strokes", 5500, 500);
+
+    // 你好 · 好吃 at 8.3s.
+    enter("compounds", 8294, 600, 10);
+
+    // The score appears with "So it earns the compound term" at 9.9s.
+    enter("score", 9911, 650, 16);
+    fadeIn("h1", 9911, 600);
+    pulse("boxHao", 10100, 900);
+
+    // Built from 女 (19.8s) and 子 (22.4s).
+    fadeIn("opPlus", 18527, 500);
+    fadeIn("opEq", 18750, 500);
+    pop("boxNu", 19830, 650);
+    fadeIn("chipNu", 20621, 600);
+    pulse("boxNu", 20621, 800);
+    pop("boxZi", 22414, 650);
+    fadeIn("chipZi", 23277, 600);
+    pulse("boxZi", 23277, 800);
+
+    // Memory aid once both halves are present.
+    enter("aid", 23300, 700, 14);
+
+    // Role weights at "Meaning weighs most, sound less, shape least" (27.3s).
+    enter("weights", 27000, 600, 14);
+    fadeIn("h2", 27000, 500);
+    for (let i = 0; i < fills.length; i++) {
+      const u = seg(27300 + i * 380, 28000 + i * 380);
+      fills[i].style.width = (PCT[i] * u) + "%";
+    }
+
+    // Also with 口, staggered alongside the weights' explanation.
+    document.getElementById("also").style.opacity = seg(27000, 27600);
+    enter("alsonote", 27600, 500, 8);
+    for (let i = 0; i < tiles.length; i++) {
+      pop(tiles[i], 27450 + i * 150, 450);
+    }
+
+    // Radical gate from 30.1s; its three derived characters arrive one by one.
+    enter("gate", 30120, 600, 14);
+    fadeIn("h3", 29800, 500);
+    const im = (id, on) => {
+      const el = document.getElementById(id);
+      el.classList.toggle("on", on);
+    };
+    im("mMao", T >= 31200); im("d1", T >= 31200);
+    im("mGou", T >= 32400); im("d2", T >= 32400);
+    im("mLang", T >= 33600); im("d3", T >= 33600);
+    fadeIn("unlock", 33900, 500);
+  };
+  window.render();
+})();
+</script>
+</body>
+</html>

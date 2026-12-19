@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="/how/">
+<title>How the station remembers — chinese.shine.town</title>
+<meta name="description" content="How chinese.shine.town schedules Chinese flashcards: FSRS-6, the forgetting curve, dialogue hints, component ordering, helper cards, and the frozen holdout that keeps the claims honest.">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="player.css">
+<script defer src="player.js"></script>
+</head>
+<body class="how">
+<div class="wrap">
+  <header class="topbar">
+    <a href="/">← chinese.shine.town</a>
+    <span>How it remembers <span class="dot">·</span> 记忆</span>
+  </header>
+
+  <section class="mast">
+    <aside class="rail" aria-hidden="true">
+      <span class="no">07</span>
+      <span class="cn">记忆</span>
+      <span class="line"></span>
+    </aside>
+    <div>
+      <div class="kicker">Spaced repetition · algorithms of the station</div>
+      <h1>How the station remembers</h1>
+      <p class="standfirst">A Chinese flashcard is a word and two numbers. This is the machinery behind them — <b>FSRS-6</b> for when a card comes back, the <b>order</b> that chooses which new word you meet first, the <b>decomposition</b> of a character into meaning and sound, the footholds beside a hard word, and the <b>holdout</b> that tests whether any of it helped.</p>
+      <div class="byline">
+        <span class="chip red">7 chapters</span>
+        <span class="chip">3:10 · narrated</span>
+        <span class="chip">FSRS-6</span>
+        <span class="chip">station-srs</span>
+        <span class="chip">station-srs-components</span>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <section class="watch" aria-label="Narrated explainer">
+      <div class="watch-head">
+        <span class="l">Watch · 3:10</span>
+        <span>Sound on · chapters, scrubber and clickable transcript</span>
+      </div>
+      <div class="explainer" data-manifest="manifest.json">
+        <noscript><p class="noscript">The narrated player needs JavaScript. The full transcript is below.</p></noscript>
+      </div>
+      <p class="watch-note">
+        <span>Space play/pause · ← → seek 5s · PageUp/PageDown chapter</span>
+        <span>Or click any sentence in the transcript to jump there.</span>
+      </p>
+    </section>
+
+    <section class="summary" aria-labelledby="summary-title">
+      <div class="section-head">
+        <h2 id="summary-title">The algorithms, on one page</h2>
+        <span class="meta">Review scheduling is always FSRS-6 · only new-word order is switchable</span>
+      </div>
+      <div class="grid">
+        <article class="cell">
+          <div class="k">01 · review scheduling</div>
+          <h3>Two numbers, one forgetting curve</h3>
+          <p>Every card keeps <b>stability</b> — the days until the chance of recall falls to 90% — and <b>difficulty</b>, from 1 to 10, which slows how fast stability can grow. One of four ratings (Again, Hard, Good, Easy) rewrites both and sets the next interval. A lapse is capped below the old stability, so forgetting never pays.</p>
+          <div class="formula">R(t) = (1 + 0.98 · t / S)<sup>−0.154</sup>
+interval = S at the 90% target · 21 published FSRS-6 weights</div>
+        </article>
+        <article class="cell">
+          <div class="k">02 · new-word order</div>
+          <h3>What you meet first is the only switch</h3>
+          <p>By default new words keep the order the archive harvested them. An opt-in analysis of your own pasted dialogue can attach a <b>hint</b> — a confidence that a word was hard — which promotes the word while it is new and decays to zero after three real reviews. It never touches FSRS, lapses or streaks.</p>
+          <div class="formula">hint weight = <span class="c">c</span> · max(0, 1 − reviews / 3)
+
+score(w) = freq(w)
+  + <span class="c">0.25</span> · Σ freq(compounds containing w)
+  + <span class="c">0.50</span> · Σ value(character)</div>
+          <p><code>STATION_SRS_ALGORITHM=components</code> adds compounding and decomposition value: semantic 1.00, phonetic 0.35, structural 0.10; each edge carries a confidence, and a radical becomes a card only after three of its characters are in your study set.</p>
+        </article>
+        <article class="cell">
+          <div class="k">03 · footholds</div>
+          <h3>Helper cards are not cards</h3>
+          <p>A word that is still hard can carry up to two helpers from the learner's own project dictionary: first a word sharing a character that is known or at least as common, then a semantic or phonetic component from the decomposition, then a word at the same HSK level.</p>
+          <p>Helpers are shown beside the target as footholds. They are read-only: they never enter the queue, never become cards, and never receive a review.</p>
+        </article>
+        <article class="cell">
+          <div class="k">04 · the honest test</div>
+          <h3>A frozen holdout, not a victory lap</h3>
+          <p>Accuracy on cards the scheduler chose proves nothing about the ordering. So 50–100 words are drawn once, stratified by HSK level, and never scheduled or taught. They are probed at days 1, 3, 7, 14, 30 and 60; probes are tagged <code>is_probe</code> and excluded from FSRS and ordinary statistics.</p>
+          <p>The held-out arm is the only unconfounded measure. The default stays the frequency order until learners earn the change — an association, not proof.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="transcript" aria-labelledby="transcript-title">
+      <div class="section-head">
+        <h2 id="transcript-title">Transcript</h2>
+        <span class="meta">Click any sentence to jump to that moment</span>
+      </div>
+      <div class="explainer-transcript" data-manifest="manifest.json">
+        <section class="explainer-chapter" data-scene="s1_remember">
+          <h3 class="explainer-chapter-title"><a href="#t=0" data-at="0">Two numbers</a></h3>
+          <p><span class="explainer-cue" data-at="800">Every card here is two things:</span> <span class="explainer-cue" data-at="2826">a word, and the station&#x27;s memory of it.</span> <span class="explainer-cue" data-at="5341">The word comes from something you pasted and wanted to read.</span> <span class="explainer-cue" data-at="9463">The memory is two numbers, kept by a scheduler called FSRS-6.</span> <span class="explainer-cue" data-at="13515">This is how it decides what you see next.</span></p>
+        </section>
+        <section class="explainer-chapter" data-scene="s2_buttons">
+          <h3 class="explainer-chapter-title"><a href="#t=17109" data-at="17109">One rating, two numbers</a></h3>
+          <p><span class="explainer-cue" data-at="17909">After you reveal a card, one press:</span> <span class="explainer-cue" data-at="20115">Again, Hard, Good, or Easy.</span> <span class="explainer-cue" data-at="21652">A new card has no history, so that first press sets both numbers.</span> <span class="explainer-cue" data-at="25863">Stability is the days until recall falls to ninety percent.</span> <span class="explainer-cue" data-at="29740">Difficulty runs from one to ten and slows stability&#x27;s growth.</span> <span class="explainer-cue" data-at="33683">The four first presses buy a fifth of a day, one point three, two point three, and eight point three days.</span></p>
+        </section>
+        <section class="explainer-chapter" data-scene="s3_curve">
+          <h3 class="explainer-chapter-title"><a href="#t=41301" data-at="41301">The wait stretches</a></h3>
+          <p><span class="explainer-cue" data-at="42101">Between reviews, recall falls along one curve, set by a single number:</span> <span class="explainer-cue" data-at="46278">stability.</span> <span class="explainer-cue" data-at="46839">The curve meets your target — normally ninety percent — at exactly stability days.</span> <span class="explainer-cue" data-at="51765">Each recall then rewrites stability.</span> <span class="explainer-cue" data-at="53947">A word first rated Good is due in two days;</span> <span class="explainer-cue" data-at="56565">recall it again and stability grows to almost eleven, so the next wait is eleven days.</span> <span class="explainer-cue" data-at="61802">Forget it, and stability drops below where it began.</span> <span class="explainer-cue" data-at="64920">Forgetting never pays.</span></p>
+        </section>
+        <section class="explainer-chapter" data-scene="s4_order">
+          <h3 class="explainer-chapter-title"><a href="#t=67029" data-at="67029">Order, not scheduling</a></h3>
+          <p><span class="explainer-cue" data-at="67829">Two decisions stay apart.</span> <span class="explainer-cue" data-at="69437">When to show a card you already have is always decided by FSRS.</span> <span class="explainer-cue" data-at="73591">Only the order of new words can change.</span> <span class="explainer-cue" data-at="76138">By default it is the order the archive harvested.</span> <span class="explainer-cue" data-at="79354">If you paste your own conversation, an opt-in analysis can attach a hint:</span> <span class="explainer-cue" data-at="84044">a confidence that a word was hard.</span> <span class="explainer-cue" data-at="86256">That hint promotes the word while it is new, then fades to zero after three real reviews.</span></p>
+        </section>
+        <section class="explainer-chapter" data-scene="s5_built">
+          <h3 class="explainer-chapter-title"><a href="#t=92885" data-at="92885">How 好 is built</a></h3>
+          <p><span class="explainer-cue" data-at="93685">Some new words are worth meeting early, because they unlock others.</span> <span class="explainer-cue" data-at="98630">好 is common, but it also sits inside 你好 and 好吃.</span> <span class="explainer-cue" data-at="102054">So it earns the compound term:</span> <span class="explainer-cue" data-at="104260">a quarter of the frequency of every word that contains it.</span> <span class="explainer-cue" data-at="108597">Characters decompose too.</span> <span class="explainer-cue" data-at="110423">好 is built from 女, which carries meaning, and 子, which carries sound.</span> <span class="explainer-cue" data-at="115368">The table stores each role and a confidence.</span> <span class="explainer-cue" data-at="118639">Meaning weighs most, sound less, shape least.</span> <span class="explainer-cue" data-at="121835">A radical stays a hidden grouping signal until three of its characters are in your study set.</span></p>
+        </section>
+        <section class="explainer-chapter" data-scene="s6_footholds">
+          <h3 class="explainer-chapter-title"><a href="#t=129634" data-at="129634">Footholds, not cards</a></h3>
+          <p><span class="explainer-cue" data-at="130434">A word that is still hard can carry up to two helper cards, picked from your own project dictionary.</span> <span class="explainer-cue" data-at="137403">First, a word that shares a character and is known or easier:</span> <span class="explainer-cue" data-at="141599">问 and 问题.</span> <span class="explainer-cue" data-at="142168">Then a component from the decomposition:</span> <span class="explainer-cue" data-at="144941">口.</span> <span class="explainer-cue" data-at="145012">Then a word at the same HSK level.</span> <span class="explainer-cue" data-at="147359">Helpers are footholds shown beside the target.</span> <span class="explainer-cue" data-at="150559">They never enter the queue, never become cards, and never receive a review.</span></p>
+        </section>
+        <section class="explainer-chapter" data-scene="s7_holdout">
+          <h3 class="explainer-chapter-title"><a href="#t=156479" data-at="156479">The honest test</a></h3>
+          <p><span class="explainer-cue" data-at="157279">An ordering that looks better on the cards it chose has proved nothing.</span> <span class="explainer-cue" data-at="162258">So the station freezes a holdout:</span> <span class="explainer-cue" data-at="164534">fifty to one hundred words, drawn once by HSK level, never scheduled, never taught.</span> <span class="explainer-cue" data-at="170153">It probes them on days one, three, seven, fourteen, thirty and sixty.</span> <span class="explainer-cue" data-at="174706">Probes are tagged and excluded from FSRS and from ordinary statistics.</span> <span class="explainer-cue" data-at="179613">Only this held-out recall is unconfounded;</span> <span class="explainer-cue" data-at="182459">the default stays the frequency order until learners show otherwise.</span> <span class="explainer-cue" data-at="187224">It is an association, not proof.</span></p>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span>chinese.shine.town · how it remembers</span>
+    <span><a href="/">Front page</a> &nbsp;·&nbsp; <a href="/app">Open the app</a> &nbsp;·&nbsp; <a href="/agents">Agent instructions</a></span>
+  </footer>
+</div>
+</body>
+</html>

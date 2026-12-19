@@ -70,6 +70,7 @@ fn render(base: &Url, signed_in: bool) -> Markup {
                             a.button.secondary href=(app("stats")) { "Statistics" }
                             a.button.secondary href=(app("settings")) { "Settings" }
                             a.button.secondary href=(logout_url) { "Log out" }
+                            a.button.secondary href="/how" { "How it remembers" }
                             a.button.secondary href="/agents" { "Agent instructions" }
                         }
                         p.agent {
@@ -90,6 +91,7 @@ fn render(base: &Url, signed_in: bool) -> Markup {
                         nav {
                             a.button href=(login_url) { "Log in" }
                             a.button.secondary href="/auth/device" { "Sign in with another device" }
+                            a.button.secondary href="/how" { "How it remembers" }
                             a.button.secondary href="/agents" { "Agent instructions" }
                         }
                     }
@@ -160,6 +162,8 @@ mod tests {
         assert!(!page.contains("/app#"), "no app links before a login");
         assert!(page.contains("https://station.test/agents"));
         assert!(page.contains("Agents are encouraged to visit"));
+        assert!(page.contains("href=\"/how\""));
+        assert!(page.contains("How it remembers"));
     }
 
     /// Signed in: every screen the app has, the logout, and the agent page.
@@ -176,6 +180,7 @@ mod tests {
         assert!(page.contains("Log out"));
         assert!(!page.contains("/auth/login"));
         assert!(page.contains("https://station.test/agents"));
+        assert!(page.contains("href=\"/how\""));
     }
 
     /// The page an agent reads is the page a human lands on: no wasm, no

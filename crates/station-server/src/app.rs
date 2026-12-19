@@ -29,6 +29,11 @@ use crate::{
 /// The whole service.
 pub fn router(state: AppState) -> Router {
     let index = state.config.static_root.join("index.html");
+    // The narrated explainer is public, like the front page and the static
+    // assets: a page of paper, ink and its own narration, with no workspace
+    // data behind it. The route covers the bare `/how` the front page links
+    // to; its relative assets resolve under `/how/` through its own <base>.
+    let how_index = state.config.static_root.join("how/index.html");
 
     let authed = Router::new()
         .nest("/api", api::router())
@@ -83,6 +88,7 @@ pub fn router(state: AppState) -> Router {
 
     Router::new()
         .route("/", get(frontpage::page))
+        .route_service("/how", ServeFile::new(how_index))
         .route("/auth/login", get(oidc::login))
         .route("/auth/callback", get(oidc::callback))
         .route("/auth/logout", get(oidc::logout))
@@ -356,6 +362,32 @@ mod tests {
             1,
             "a second login must not duplicate the default project"
         );
+    }
+
+    /// The explainer at `/how` is public: no session, no redirect, and the
+    /// bare path the front page links to answers with its own entry file
+    /// (its <base> makes the relative player assets resolve under `/how/`).
+    #[tokio::test]
+    async fn the_explainer_is_public_and_served_from_the_static_root() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("the explainer route");
+            return;
+        };
+        let dir = std::env::temp_dir().join(crate::testdb::unique("how-static"));
+        std::fs::create_dir_all(dir.join("how")).expect("mkdir how");
+        std::fs::write(
+            dir.join("how/index.html"),
+            "<html><body>How the station remembers</body></html>",
+        )
+        .expect("write the explainer entry");
+        let state = test_state(&pool, dir, 1);
+        let app = router(state);
+        let response = app
+            .oneshot(get_request("/how", None))
+            .await
+            .expect("serve /how");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(html(response).await.contains("How the station remembers"));
     }
 
     /// Everything a project id unlocks is scoped to its owner: another

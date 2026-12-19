@@ -1,0 +1,169 @@
+<!doctype html>
+<html>
+<head>
+<link rel="stylesheet" href="../lib/scene.css">
+<script src="../lib/clock.js"></script>
+<meta charset="utf-8">
+<title>One rating, two numbers</title>
+<script src="../lib/anim.js"></script>
+<link rel="preload" as="font" href="../fonts/lxgw-wenkai.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/inter.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/jetbrains-mono.woff2" crossorigin>
+<style>
+  #front { position:absolute; left:170px; top:280px; width:236px; height:238px; background:var(--paper); border:2px solid var(--ink); display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #front .glyph { font-family:var(--cn); font-size:112px; line-height:1; }
+  #front .py { margin-top:10px; font-family:var(--sans); font-size:24px; color:var(--muted); }
+  #front .gl { font-family:var(--sans); font-size:22px; font-weight:700; }
+  #front .tag { position:absolute; left:-2px; top:-34px; }
+  .ratebtn { position:absolute; top:318px; width:296px; height:104px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; font-family:var(--sans); font-weight:800; font-size:30px; letter-spacing:0.01em; }
+  .ratebtn .g { font-family:var(--mono); font-size:14px; font-weight:500; letter-spacing:0.18em; opacity:0.85; margin-top:5px; }
+  #b1 { left:486px; background:var(--again); }
+  #b2 { left:808px; background:var(--hard); }
+  #b3 { left:1130px; background:var(--good); }
+  #b4 { left:1452px; background:var(--easy); }
+  #pressnote { position:absolute; left:486px; top:470px; right:84px; display:flex; align-items:center; gap:18px; }
+  #pressnote .txt { font-family:var(--sans); font-size:25px; color:var(--ink); }
+  #pressnote .txt b { color:var(--accent); }
+  .def { position:absolute; top:552px; padding:16px 22px 16px 24px; background:var(--paper); border:1px solid #cfc8b9; border-left:4px solid var(--ink); }
+  .def .k { font-family:var(--mono); font-size:14px; letter-spacing:0.18em; text-transform:uppercase; color:var(--muted); }
+  .def .v { margin-top:6px; font-family:var(--sans); font-size:26px; font-weight:600; line-height:1.25; }
+  .def .v b { font-weight:800; }
+  #defS { left:170px; width:790px; }
+  #defD { left:988px; width:842px; }
+  .col { position:absolute; top:680px; width:398px; }
+  #c1 { left:170px; } #c2 { left:588px; } #c3 { left:1006px; } #c4 { left:1424px; }
+  .col .top { height:5px; }
+  .col .nm { margin-top:12px; font-family:var(--sans); font-weight:800; font-size:28px; letter-spacing:0.01em; display:flex; align-items:baseline; justify-content:space-between; }
+  .col .nm .gg { font-family:var(--mono); font-size:14px; font-weight:500; letter-spacing:0.14em; color:var(--muted); }
+  .col .big { margin-top:10px; font-family:var(--sans); font-weight:800; font-size:58px; line-height:1; letter-spacing:-0.04em; }
+  .col .big .u { font-family:var(--sans); font-size:22px; font-weight:600; letter-spacing:0; color:var(--muted); margin-left:8px; }
+  .col .bartrack { margin-top:22px; height:14px; background:#ede9de; }
+  .col .barfill { height:14px; width:0; }
+  .col .d0 { margin-top:16px; font-family:var(--mono); font-size:20px; color:var(--muted); }
+  .col .d0 b { color:var(--ink); font-weight:600; }
+  #footf { position:absolute; left:170px; top:952px; font-family:var(--mono); font-size:15px; letter-spacing:0.04em; color:var(--faint); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="rail" id="rail">
+    <div class="num">02</div>
+    <div class="cn">评分</div>
+    <div class="foot">how it remembers</div>
+  </aside>
+
+  <header class="mast" id="mast">
+    <div class="kicker">Spaced repetition · <b>02 / 07</b> — four buttons</div>
+    <div class="headline" style="font-size:62px">One rating, two numbers</div>
+    <div class="thick" id="mastrule" style="margin-top:22px"></div>
+  </header>
+
+  <div id="front" class="hidden0">
+    <div class="tag"><span class="label red">reveal</span></div>
+    <div class="glyph">好</div>
+    <div class="py">hǎo</div>
+    <div class="gl">good</div>
+  </div>
+
+  <div class="ratebtn hidden0" id="b1">Again<span class="g">G = 1</span></div>
+  <div class="ratebtn hidden0" id="b2">Hard<span class="g">G = 2</span></div>
+  <div class="ratebtn hidden0" id="b3">Good<span class="g">G = 3</span></div>
+  <div class="ratebtn hidden0" id="b4">Easy<span class="g">G = 4</span></div>
+
+  <div id="pressnote" class="hidden0">
+    <span class="pill red">new card</span>
+    <span class="txt">no history yet — the first press writes <b>both</b> numbers.</span>
+  </div>
+
+  <div id="defS" class="def hidden0">
+    <div class="k"><span class="red">S</span> · stability</div>
+    <div class="v">the days until the chance of recall falls to <b>90%</b></div>
+  </div>
+  <div id="defD" class="def hidden0">
+    <div class="k"><span class="red">D</span> · difficulty</div>
+    <div class="v"><b>1</b> (easy) to <b>10</b> (hard) — it slows how fast stability can grow</div>
+  </div>
+
+    <div class="col hidden0" id="c1">
+    <div class="top" style="background:var(--again)"></div>
+    <div class="nm" style="color:var(--again)">Again <span class="gg">G = 1</span></div>
+    <div class="big hidden0" id="bn1">0.21<span class="u">days</span></div>
+    <div class="vals hidden0" id="v1">
+      <div class="bartrack"><div class="barfill" id="f1" style="background:var(--again)"></div></div>
+      <div class="d0">D₀ <b>6.4</b> / 10</div>
+    </div>
+  </div>
+  <div class="col hidden0" id="c2">
+    <div class="top" style="background:var(--hard)"></div>
+    <div class="nm" style="color:var(--hard)">Hard <span class="gg">G = 2</span></div>
+    <div class="big hidden0" id="bn2">1.29<span class="u">days</span></div>
+    <div class="vals hidden0" id="v2">
+      <div class="bartrack"><div class="barfill" id="f2" style="background:var(--hard)"></div></div>
+      <div class="d0">D₀ <b>5.1</b> / 10</div>
+    </div>
+  </div>
+  <div class="col hidden0" id="c3">
+    <div class="top" style="background:var(--good)"></div>
+    <div class="nm" style="color:var(--good)">Good <span class="gg">G = 3</span></div>
+    <div class="big hidden0" id="bn3">2.31<span class="u">days</span></div>
+    <div class="vals hidden0" id="v3">
+      <div class="bartrack"><div class="barfill" id="f3" style="background:var(--good)"></div></div>
+      <div class="d0">D₀ <b>2.1</b> / 10</div>
+    </div>
+  </div>
+  <div class="col hidden0" id="c4">
+    <div class="top" style="background:var(--easy)"></div>
+    <div class="nm" style="color:var(--easy)">Easy <span class="gg">G = 4</span></div>
+    <div class="big hidden0" id="bn4">8.30<span class="u">days</span></div>
+    <div class="vals hidden0" id="v4">
+      <div class="bartrack"><div class="barfill" id="f4" style="background:var(--easy)"></div></div>
+      <div class="d0">D₀ <b>1.0</b> / 10</div>
+    </div>
+  </div>
+
+  <div id="footf" class="hidden0">D₀(G) = w₄ − e^(w₅·(G−1)) + 1 &nbsp;·&nbsp; FSRS-6 defaults w₄ = 6.4133, w₅ = 0.8334, clamped to 1..10</div>
+
+  <div class="credit">chinese.shine.town · fsrs-6</div>
+</div>
+
+<script>
+(function () {
+  function grow(id, pct, t0, dur) {
+    const u = seg(t0, t0 + dur);
+    document.getElementById(id).style.width = (pct * u) + "%";
+  }
+  window.render = function () {
+    enter("rail", -800, 400, 14);
+    enter("mast", -800, 400, 22);
+    fadeIn("mastrule", 100, 700);
+    pop("front", 300, 650);
+    enter("b1", 3005, 420, 12);
+    enter("b2", 3420, 420, 12);
+    enter("b3", 3830, 420, 12);
+    enter("b4", 4240, 420, 12);
+    fadeIn("pressnote", 4550, 600);
+    enter("defS", 8753, 600, 14);
+    enter("defD", 12630, 600, 14);
+    enter("c1", 4650, 500, 16);
+    enter("c2", 4800, 500, 16);
+    enter("c3", 4950, 500, 16);
+    enter("c4", 5100, 500, 16);
+    pop("bn1", 8800, 450);
+    pop("bn2", 8980, 450);
+    pop("bn3", 9160, 450);
+    pop("bn4", 9340, 450);
+    enter("v1", 12630, 500, 12);
+    enter("v2", 12800, 500, 12);
+    enter("v3", 12970, 500, 12);
+    enter("v4", 13140, 500, 12);
+    grow("f1", 2.6, 17800, 700);
+    grow("f2", 15.6, 19000, 700);
+    grow("f3", 27.8, 20200, 700);
+    grow("f4", 100, 21400, 900);
+    fadeIn("footf", 22000, 600);
+  };
+  window.render();
+})();
+</script>
+</body>
+</html>

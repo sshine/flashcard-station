@@ -1,0 +1,212 @@
+<!doctype html>
+<html>
+<head>
+<link rel="stylesheet" href="../lib/scene.css">
+<script src="../lib/clock.js"></script>
+<meta charset="utf-8">
+<title>The wait stretches</title>
+<script src="../lib/anim.js"></script>
+<link rel="preload" as="font" href="../fonts/lxgw-wenkai.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/inter.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/jetbrains-mono.woff2" crossorigin>
+<style>
+  #formula { position:absolute; left:148px; top:222px; }
+  #formula .f { margin-top:6px; font-family:var(--mono); font-size:29px; letter-spacing:-0.01em; }
+  #formula .f sup { font-size:0.65em; }
+  #formula .f .v { color:var(--accent); }
+  #plot { position:absolute; left:148px; top:296px; width:1060px; height:620px; }
+  #plot text { font-family:var(--sans); }
+  #rpanel { position:absolute; left:1250px; top:312px; width:580px; }
+  .statebox { border:1px solid #cfc8b9; border-top:3px solid var(--ink); background:var(--paper); padding:22px 28px 22px; }
+  .statebox .hd { display:flex; align-items:baseline; justify-content:space-between; }
+  .statebox .hd .label { font-size:14px; }
+  .statebox .row { display:flex; align-items:baseline; margin-top:16px; gap:16px; }
+  .statebox .row .sym { width:26px; font-family:var(--sans); font-weight:800; font-size:26px; }
+  .statebox .row .now { font-family:var(--sans); font-weight:800; font-size:42px; letter-spacing:-0.03em; min-width:168px; }
+  .statebox .row .ar { font-family:var(--sans); font-size:30px; color:var(--faint); }
+  .statebox .row .then { font-family:var(--sans); font-weight:800; font-size:42px; letter-spacing:-0.03em; }
+  .statebox .cap { margin-top:16px; font-family:var(--sans); font-size:19px; line-height:1.35; color:var(--muted); }
+  .statebox .cap b { color:var(--ink); }
+  #lapse { margin-top:22px; border-top-color:var(--accent); background:#fdf7f5; }
+  #dot1, #dot1ring, #dot2 { transform-box: fill-box; transform-origin: center; }
+  #lapse .hn { font-family:var(--mono); font-size:14px; letter-spacing:0.14em; text-transform:uppercase; color:var(--accent); }
+  #final { position:absolute; left:148px; top:944px; }
+  #final .t { font-family:Georgia, serif; font-style:italic; font-size:33px; color:var(--ink); }
+  #final .u { width:270px; height:4px; background:var(--accent); margin-top:8px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="rail" id="rail">
+    <div class="num">03</div>
+    <div class="cn">遗忘</div>
+    <div class="foot">how it remembers</div>
+  </aside>
+
+  <header class="mast" id="mast">
+    <div class="kicker">Spaced repetition · <b>03 / 07</b> — the forgetting curve</div>
+    <div class="headline" style="font-size:62px">The wait stretches</div>
+    <div class="thick" id="mastrule" style="margin-top:22px"></div>
+  </header>
+
+  <div id="formula" class="hidden0">
+    <div class="label red">probability of recall · FSRS-6</div>
+    <div class="f">R(t) = (1 + 0.98 · t / S)<sup class="v">−0.154</sup></div>
+  </div>
+
+  <svg id="plot" class="wires" viewBox="0 0 1060 620">
+    <g id="grid"></g>
+    <line id="axisY" x1="76" y1="26" x2="76" y2="540" stroke="#1c1916" stroke-width="2"/>
+    <line id="axisX" x1="76" y1="540" x2="1020" y2="540" stroke="#1c1916" stroke-width="2"/>
+    <path id="c1" fill="none" stroke="#141210" stroke-width="4" stroke-linecap="round"/>
+    <path id="c1dash" fill="none" stroke="#aaa498" stroke-width="2.5" stroke-dasharray="8 9" stroke-linecap="round"/>
+    <line id="target" x1="76" y1="129" x2="1020" y2="129" stroke="#cf231c" stroke-width="2" stroke-dasharray="4 8" style="opacity:0"/>
+    <line id="seg2" x1="149" y1="129" x2="493" y2="129" stroke="#cf231c" stroke-width="4" style="opacity:0"/>
+    <path id="c2" fill="none" stroke="#cf231c" stroke-width="4" stroke-linecap="round"/>
+    <line id="drop1" x1="149" y1="129" x2="149" y2="540" stroke="#cf231c" stroke-width="1.5" stroke-dasharray="3 6" style="opacity:0"/>
+    <line id="drop2" x1="493" y1="129" x2="493" y2="540" stroke="#cf231c" stroke-width="1.5" stroke-dasharray="3 6" style="opacity:0"/>
+    <circle id="dot1" cx="149" cy="129" r="9" fill="#141210" style="opacity:0"/>
+    <circle id="dot1ring" cx="149" cy="129" r="16" fill="none" stroke="#cf231c" stroke-width="2.5" style="opacity:0"/>
+    <circle id="dot2" cx="493" cy="129" r="9" fill="#cf231c" style="opacity:0"/>
+    <text id="lab1" x="149" y="602" text-anchor="middle" font-size="20" font-weight="700" fill="#141210" style="opacity:0">day 2.3 · S 2.31 d</text>
+    <text id="lab2" x="493" y="602" text-anchor="middle" font-size="20" font-weight="700" fill="#cf231c" style="opacity:0">day 13.3 · next wait 11 d</text>
+    <text id="labwait" x="321" y="116" text-anchor="middle" font-size="21" font-weight="800" fill="#cf231c" style="opacity:0">+11 days</text>
+    <text id="lab2cur" x="880" y="268" text-anchor="end" font-size="21" font-weight="700" fill="#cf231c" style="opacity:0">S = 10.96 days</text>
+    <text id="lab1cur" x="86" y="330" font-size="21" font-weight="700" fill="#141210" style="opacity:0">S = 2.31 days</text>
+    <text x="548" y="630" text-anchor="middle" font-size="17" letter-spacing="2" fill="#6b655b">DAYS SINCE THE LAST REVIEW</text>
+    <text x="70" y="20" text-anchor="end" font-size="16" font-weight="600" fill="#6b655b">100%</text>
+  </svg>
+
+  <div id="rpanel">
+    <div id="recall" class="statebox hidden0">
+      <div class="hd">
+        <span class="label red">on a timely recall</span>
+        <span class="label">rated Good</span>
+      </div>
+      <div class="row">
+        <span class="sym red">S</span><span class="now">2.31 d</span>
+        <span class="ar" id="arS">→</span>
+        <span class="then red" id="sThen" style="color:var(--faint)">?</span>
+      </div>
+      <div class="row">
+        <span class="sym">D</span><span class="now">2.1</span>
+        <span class="ar" id="arD">→</span>
+        <span class="then" id="dThen" style="color:var(--faint)">?</span>
+      </div>
+      <div class="cap" id="capA"><b>Stability grows; the next wait grows with it.</b> Difficulty barely moves.</div>
+    </div>
+    <div id="lapse" class="statebox hidden0">
+      <div class="hd">
+        <span class="label red">on a lapse</span>
+        <span class="hn">Again after 3 days</span>
+      </div>
+      <div class="row">
+        <span class="sym red">S</span><span class="now">2.31 d</span>
+        <span class="ar">→</span>
+        <span class="then red">0.64 d</span>
+      </div>
+      <div class="row">
+        <span class="sym">D</span><span class="now">2.1</span>
+        <span class="ar">→</span>
+        <span class="then red">7.4</span>
+      </div>
+      <div class="cap"><b>Capped below where it began.</b> A failed card comes back the same evening, not tomorrow.</div>
+    </div>
+  </div>
+
+  <div id="final" class="hidden0">
+    <div class="t">Forgetting never pays.</div>
+    <div class="u" id="finalu"></div>
+  </div>
+
+  <div class="credit">chinese.shine.town · fsrs-6</div>
+</div>
+
+<script>
+(function () {
+  // Plot geometry, local to the 1060x620 SVG.
+  const X0 = 76, X1 = 1020, YT = 26, YB = 540, Y_SPAN = 0.5;
+  const X = (d) => X0 + (X1 - X0) * d / 30;
+  const Y = (r) => YT + (YB - YT) * (1 - r) / Y_SPAN;
+  const DECAY = -0.1542;
+  const FACTOR = Math.pow(0.9, 1 / DECAY) - 1;
+  const R = (t, S) => Math.pow(1 + FACTOR * Math.max(t, 0) / S, DECAY);
+  const S1 = 2.3065, S2 = 10.964, D1 = 2.3065;
+
+  function path(fn, from, to, n) {
+    let d = "";
+    for (let i = 0; i <= n; i++) {
+      const t = from + (to - from) * i / n;
+      d += (i ? " L " : "M ") + X(t).toFixed(2) + " " + Y(fn(t)).toFixed(2);
+    }
+    return d;
+  }
+  // The first curve is the new Good card: S = 2.31 days.
+  document.getElementById("c1").setAttribute("d", path((t) => R(t, S1), 0, D1, 24));
+  // What would have happened without the timely review.
+  document.getElementById("c1dash").setAttribute("d", path((t) => R(t, S1), D1, 30, 48));
+  // The redrawn curve after the Good recall at day 2.3: S = 10.96 days.
+  document.getElementById("c2").setAttribute("d", path((t) => R(t - D1, S2), D1, 30, 60));
+
+  // Axes: gridlines and tick labels, built once.
+  const grid = document.getElementById("grid");
+  const NS = "http://www.w3.org/2000/svg";
+  function el(name, attrs, text) {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    grid.appendChild(e);
+  }
+  for (const r of [0.9, 0.8, 0.7, 0.6]) {
+    if (r !== 0.9) el("line", { x1: X0, y1: Y(r), x2: X1, y2: Y(r), stroke: "#e4dfd3", "stroke-width": 1 });
+    el("text", { x: X0 - 6, y: Y(r) + 6, "text-anchor": "end", "font-size": 16, "font-weight": r === 0.9 ? 700 : 500, fill: r === 0.9 ? "#cf231c" : "#6b655b" }, Math.round(r * 100) + "%");
+  }
+  el("text", { x: X0 - 6, y: Y(0.5) + 6, "text-anchor": "end", "font-size": 16, "font-weight": 500, fill: "#6b655b" }, "50%");
+  for (let d = 0; d <= 30; d += 5) {
+    el("line", { x1: X(d), y1: YB, x2: X(d), y2: YB + 7, stroke: "#1c1916", "stroke-width": 1.5 });
+    el("text", { x: X(d), y: YB + 28, "text-anchor": "middle", "font-size": 17, fill: "#6b655b" }, String(d));
+  }
+  el("text", { x: X1, y: Y(0.9) - 12, "text-anchor": "end", "font-size": 17, "font-weight": 700, fill: "#cf231c" }, "90% target");
+
+  window.render = function () {
+    enter("rail", -800, 400, 14);
+    enter("mast", -800, 400, 22);
+    fadeIn("mastrule", 100, 700);
+    enter("formula", 800, 600, 14);
+    draw("c1", 1300, 2600);
+    fadeIn("lab1cur", 3500, 500);
+    fadeIn("target", 5538, 600);
+    fadeIn("drop1", 5600, 500);
+    pop("dot1", 5650, 450);
+    fadeIn("dot1ring", 5650, 450);
+    fadeIn("lab1", 5750, 500);
+    fadeIn("c1dash", 7200, 1200);
+    enter("recall", 10400, 700, 16);
+    fadeIn("arS", 10463, 500);
+    fadeIn("arD", 10800, 500);
+    // Curve 2 starts when the narration says "recall it again".
+    draw("c2", 15264, 3600);
+    fadeIn("sThen", 10463, 400);
+    fadeIn("dThen", 10800, 400);
+    const sThen = document.getElementById("sThen");
+    const dThen = document.getElementById("dThen");
+    sThen.textContent = T >= 15264 ? "10.96 d" : "?";
+    sThen.style.color = T >= 15264 ? "var(--accent)" : "var(--faint)";
+    dThen.textContent = T >= 15950 ? "2.1" : "?";
+    dThen.style.color = T >= 15950 ? "var(--ink)" : "var(--faint)";
+    fadeIn("capA", 17000, 600);
+    fadeIn("seg2", 17000, 800);
+    fadeIn("drop2", 18000, 500);
+    pop("dot2", 18100, 450);
+    fadeIn("lab2", 18200, 500);
+    fadeIn("labwait", 18400, 500);
+    fadeIn("lab2cur", 19000, 500);
+    enter("lapse", 20501, 700, 18);
+    enter("final", 23618, 700, 12);
+    fadeIn("finalu", 23900, 700);
+  };
+  window.render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,201 @@
+<!doctype html>
+<html>
+<head>
+<link rel="stylesheet" href="../lib/scene.css">
+<script src="../lib/clock.js"></script>
+<meta charset="utf-8">
+<title>Footholds, not cards</title>
+<script src="../lib/anim.js"></script>
+<link rel="preload" as="font" href="../fonts/lxgw-wenkai.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/inter.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/jetbrains-mono.woff2" crossorigin>
+<style>
+  #hardtag { position:absolute; left:700px; top:240px; width:524px; text-align:center; }
+  #hardtag .pill { white-space:nowrap; }
+  #target { position:absolute; left:752px; top:292px; width:420px; height:446px; background:var(--paper); border:2px solid var(--ink); padding:26px 28px; text-align:center; }
+  #target .hd { display:flex; align-items:center; justify-content:space-between; }
+  #target .glyph { margin-top:8px; font-family:var(--cn); font-size:176px; line-height:1.05; }
+  #target .py { margin-top:4px; font-family:var(--sans); font-size:34px; color:var(--muted); }
+  #target .gl { margin-top:2px; font-family:var(--sans); font-size:30px; font-weight:700; }
+  #target .note { margin-top:16px; padding-top:12px; border-top:1px solid #d5cfc1; font-family:var(--sans); font-size:20px; color:var(--muted); }
+
+  .hcard { position:absolute; top:330px; width:400px; height:370px; background:var(--paper); border:1px solid #bdb6a6; padding:20px 24px 18px; text-align:center; }
+  .hcard .hd { display:flex; align-items:center; justify-content:space-between; }
+  .hcard .glyph { margin-top:2px; font-family:var(--cn); line-height:1.08; }
+  .hcard .py { margin-top:0; font-family:var(--sans); font-size:23px; color:var(--muted); }
+  .hcard .gl { font-family:var(--sans); font-size:21px; font-weight:700; }
+  .hcard .reason { margin-top:10px; padding-top:10px; border-top:1px solid #d5cfc1; font-family:var(--sans); font-size:18px; line-height:1.35; color:var(--muted); text-align:left; }
+  .hcard .reason b { color:var(--ink); }
+  .hcard .stamp { position:absolute; right:16px; bottom:14px; font-size:12px; padding:5px 10px 4px; background:var(--paper); }
+  #hLeft { left:212px; }
+  #hRight { left:1312px; }
+  #hLeft .glyph { font-size:92px; }
+  #hRight .glyph { font-size:108px; }
+  #wireL, #wireR { position:absolute; top:0; left:0; }
+
+  #sources { position:absolute; left:148px; top:814px; width:1180px; }
+  #sources .top { display:flex; align-items:baseline; justify-content:space-between; }
+  #sources .row { display:flex; align-items:stretch; gap:14px; margin-top:14px; }
+  .src { flex:1; display:flex; gap:12px; padding:12px 14px; border:1px solid #d5cfc1; background:var(--paper); }
+  .src .n { font-family:var(--mono); font-size:14px; font-weight:600; color:var(--muted); }
+  .src .k { font-family:var(--sans); font-weight:800; font-size:17px; letter-spacing:0.02em; text-transform:uppercase; }
+  .src .d { margin-top:3px; font-family:var(--sans); font-size:16px; line-height:1.3; color:var(--muted); }
+  .src.active { border-color:var(--accent); background:#fffaf6; }
+  .src.active .n, .src.active .k { color:var(--accent); }
+  .sarrow { align-self:center; font-family:var(--sans); font-size:22px; color:var(--faint); }
+
+  #queue { position:absolute; left:1390px; top:814px; width:442px; padding:14px 18px 12px; border:1px solid var(--ink); background:var(--paper); }
+  #queue .qrow { display:flex; gap:10px; margin-top:10px; }
+  #queue .qbox { flex:1; text-align:center; padding:10px 4px; border:1px solid #cfc8b9; font-family:var(--sans); font-weight:700; font-size:18px; color:var(--muted); background:#f6f3ea; }
+  #queue .qbox.h { background:var(--paper); color:var(--ink); border:1.5px solid var(--ink); }
+  #queue .cap { margin-top:11px; font-family:var(--sans); font-size:17px; color:var(--muted); }
+  #queue .cap b { color:var(--accent); font-weight:600; }
+  #xbox { position:absolute; left:1688px; top:856px; width:126px; height:42px; pointer-events:none; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="rail" id="rail">
+    <div class="num">06</div>
+    <div class="cn">辅助</div>
+    <div class="foot">how it remembers</div>
+  </aside>
+
+  <header class="mast" id="mast">
+    <div class="kicker">Spaced repetition · <b>06 / 07</b> — helper cards</div>
+    <div class="headline" style="font-size:62px">Footholds, not cards</div>
+    <div class="thick" id="mastrule" style="margin-top:22px"></div>
+  </header>
+
+  <div id="hardtag" class="hidden0"><span class="pill red">a word that is still hard · up to 2 helpers</span></div>
+
+  <div id="target" class="hidden0">
+    <div class="hd">
+      <span class="label red">the card</span>
+      <span class="label">target</span>
+    </div>
+    <div class="glyph">问</div>
+    <div class="py">wèn</div>
+    <div class="gl">to ask</div>
+    <div class="note">the only thing scheduled, rated and reviewed</div>
+  </div>
+
+  <svg id="wireL" width="124" height="10" viewBox="0 0 124 10"><path id="pL" d="M 0 5 L 124 5" stroke="#cf231c" stroke-width="2" stroke-dasharray="4 4" fill="none"/></svg>
+  <svg id="wireR" width="124" height="10" viewBox="0 0 124 10"><path id="pR" d="M 0 5 L 124 5" stroke="#cf231c" stroke-width="2" stroke-dasharray="4 4" fill="none"/></svg>
+
+  <div class="hcard hidden0" id="hLeft">
+    <div class="hd">
+      <span class="label">helper 1</span>
+      <span class="label red">shared character</span>
+    </div>
+    <div class="glyph">问题</div>
+    <div class="py">wèntí</div>
+    <div class="gl">question</div>
+    <div class="reason">You already know <b>问题</b>; it shares <b>问</b>.</div>
+    <div class="stamp hidden0" id="stampL">Helper, not a card</div>
+  </div>
+
+  <div class="hcard hidden0" id="hRight">
+    <div class="hd">
+      <span class="label">helper 2</span>
+      <span class="label red">component</span>
+    </div>
+    <div class="glyph">口</div>
+    <div class="py">kǒu</div>
+    <div class="gl">mouth</div>
+    <div class="reason"><b>Semantic component</b> of 问 · confidence 0.6.</div>
+    <div class="stamp hidden0" id="stampR">Helper, not a card</div>
+  </div>
+
+  <div id="sources">
+    <div class="top">
+      <span class="label red">the three sources, in order</span>
+      <span class="label">from your own project dictionary</span>
+    </div>
+    <div class="row">
+      <div class="src" id="src1">
+        <span class="n">01</span>
+        <div><div class="k">Shared character</div><div class="d">known, or at least as common as the target</div></div>
+      </div>
+      <span class="sarrow">→</span>
+      <div class="src" id="src2">
+        <span class="n">02</span>
+        <div><div class="k">Component</div><div class="d">from the decomposition; semantic before phonetic</div></div>
+      </div>
+      <span class="sarrow">→</span>
+      <div class="src" id="src3">
+        <span class="n">03</span>
+        <div><div class="k">Same HSK level</div><div class="d">when nothing is shared: the pattern, not a character</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="queue" class="hidden0">
+    <div class="label">training queue</div>
+    <div class="qrow">
+      <span class="qbox">new</span>
+      <span class="qbox">due</span>
+      <span class="qbox h">helper</span>
+    </div>
+    <div class="cap">Helpers <b>never enter the queue</b> — no card, no review.</div>
+  </div>
+  <svg id="xbox" viewBox="0 0 126 42">
+    <path id="xl1" d="M 4 4 L 122 38" stroke="#cf231c" stroke-width="3" fill="none"/>
+    <path id="xl2" d="M 122 4 L 4 38" stroke="#cf231c" stroke-width="3" fill="none"/>
+  </svg>
+
+  <div class="credit">chinese.shine.town · helper cards</div>
+</div>
+
+<script>
+(function () {
+  const srcs = [null, "src1", "src2", "src3"].map((id) => id && document.getElementById(id));
+  function active(i) {
+    for (let j = 1; j <= 3; j++) srcs[j].classList.toggle("active", j === i);
+  }
+  window.render = function () {
+    enter("rail", -800, 400, 14);
+    enter("mast", -800, 400, 22);
+    fadeIn("mastrule", 100, 700);
+
+    enter("hardtag", 900, 600, 10);
+    pop("target", 800, 750);
+    // Lines sit between the cards; they draw from helper toward the target.
+    const wl = document.getElementById("wireL");
+    const wr = document.getElementById("wireR");
+    wl.style.left = "620px"; wl.style.top = "470px";
+    wr.style.left = "1180px"; wr.style.top = "470px";
+    // A line's stroke-dasharray is fixed; fade rather than dash-draw.
+    const lineOp = (el, t0) => { el.style.opacity = seg(t0, t0 + 500); };
+
+    // Sources: the narration names each in turn.
+    const t1 = 7300, t2 = 12686, t3 = 16103;
+    let act = 0;
+    if (T >= t3) act = 3; else if (T >= t2) act = 2; else if (T >= t1) act = 1;
+    active(act);
+
+    pop("hLeft", 11048, 650);
+    lineOp(wl, 11100);
+    pop("hRight", 15162, 650);
+    lineOp(wr, 15200);
+
+    fadeIn("stampL", 18850, 500);
+    fadeIn("stampR", 18850, 500);
+
+    enter("queue", 21100, 600, 14);
+    // The two strokes of the X come together at "never become cards".
+    const xu = seg(22400, 23100);
+    const x1 = document.getElementById("xl1");
+    const x2 = document.getElementById("xl2");
+    x1.style.strokeDasharray = 156; x1.style.strokeDashoffset = 156 * (1 - xu);
+    x1.style.opacity = xu > 0 ? 1 : 0;
+    const xu2 = seg(23000, 23700);
+    x2.style.strokeDasharray = 156; x2.style.strokeDashoffset = 156 * (1 - xu2);
+    x2.style.opacity = xu2 > 0 ? 1 : 0;
+    document.getElementById("xbox").style.opacity = T >= 22400 ? 1 : 0;
+  };
+  window.render();
+})();
+</script>
+</body>
+</html>

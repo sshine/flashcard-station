@@ -1,0 +1,277 @@
+{
+  "title": "How the station remembers",
+  "canvas": [1920, 1080],
+  "theme": "light",
+  "audio": "narration.mp3",
+  "duration": 190158,
+  "scenes": [
+    {
+      "id": "s1_remember",
+      "title": "Two numbers",
+      "page": "scenes/s1_remember.html",
+      "start": 0,
+      "duration": 17109,
+      "cues": [
+        {
+          "at": 800,
+          "text": "Every card here is two things:"
+        },
+        {
+          "at": 2826,
+          "text": "a word, and the station's memory of it."
+        },
+        {
+          "at": 5341,
+          "text": "The word comes from something you pasted and wanted to read."
+        },
+        {
+          "at": 9463,
+          "text": "The memory is two numbers, kept by a scheduler called FSRS-6."
+        },
+        {
+          "at": 13515,
+          "text": "This is how it decides what you see next."
+        }
+      ]
+    },
+    {
+      "id": "s2_buttons",
+      "title": "One rating, two numbers",
+      "page": "scenes/s2_buttons.html",
+      "start": 17109,
+      "duration": 24192,
+      "cues": [
+        {
+          "at": 17909,
+          "text": "After you reveal a card, one press:"
+        },
+        {
+          "at": 20115,
+          "text": "Again, Hard, Good, or Easy."
+        },
+        {
+          "at": 21652,
+          "text": "A new card has no history, so that first press sets both numbers."
+        },
+        {
+          "at": 25863,
+          "text": "Stability is the days until recall falls to ninety percent."
+        },
+        {
+          "at": 29740,
+          "text": "Difficulty runs from one to ten and slows stability's growth."
+        },
+        {
+          "at": 33683,
+          "text": "The four first presses buy a fifth of a day, one point three, two point three, and eight point three days."
+        }
+      ]
+    },
+    {
+      "id": "s3_curve",
+      "title": "The wait stretches",
+      "page": "scenes/s3_curve.html",
+      "start": 41301,
+      "duration": 25728,
+      "cues": [
+        {
+          "at": 42101,
+          "text": "Between reviews, recall falls along one curve, set by a single number:"
+        },
+        {
+          "at": 46278,
+          "text": "stability."
+        },
+        {
+          "at": 46839,
+          "text": "The curve meets your target — normally ninety percent — at exactly stability days."
+        },
+        {
+          "at": 51765,
+          "text": "Each recall then rewrites stability."
+        },
+        {
+          "at": 53947,
+          "text": "A word first rated Good is due in two days;"
+        },
+        {
+          "at": 56565,
+          "text": "recall it again and stability grows to almost eleven, so the next wait is eleven days."
+        },
+        {
+          "at": 61802,
+          "text": "Forget it, and stability drops below where it began."
+        },
+        {
+          "at": 64920,
+          "text": "Forgetting never pays."
+        }
+      ]
+    },
+    {
+      "id": "s4_order",
+      "title": "Order, not scheduling",
+      "page": "scenes/s4_order.html",
+      "start": 67029,
+      "duration": 25856,
+      "cues": [
+        {
+          "at": 67829,
+          "text": "Two decisions stay apart."
+        },
+        {
+          "at": 69437,
+          "text": "When to show a card you already have is always decided by FSRS."
+        },
+        {
+          "at": 73591,
+          "text": "Only the order of new words can change."
+        },
+        {
+          "at": 76138,
+          "text": "By default it is the order the archive harvested."
+        },
+        {
+          "at": 79354,
+          "text": "If you paste your own conversation, an opt-in analysis can attach a hint:"
+        },
+        {
+          "at": 84044,
+          "text": "a confidence that a word was hard."
+        },
+        {
+          "at": 86256,
+          "text": "That hint promotes the word while it is new, then fades to zero after three real reviews."
+        }
+      ]
+    },
+    {
+      "id": "s5_built",
+      "title": "How 好 is built",
+      "page": "scenes/s5_built.html",
+      "start": 92885,
+      "duration": 36749,
+      "cues": [
+        {
+          "at": 93685,
+          "text": "Some new words are worth meeting early, because they unlock others."
+        },
+        {
+          "at": 98630,
+          "text": "好 is common, but it also sits inside 你好 and 好吃."
+        },
+        {
+          "at": 102054,
+          "text": "So it earns the compound term:"
+        },
+        {
+          "at": 104260,
+          "text": "a quarter of the frequency of every word that contains it."
+        },
+        {
+          "at": 108597,
+          "text": "Characters decompose too."
+        },
+        {
+          "at": 110423,
+          "text": "好 is built from 女, which carries meaning, and 子, which carries sound."
+        },
+        {
+          "at": 115368,
+          "text": "The table stores each role and a confidence."
+        },
+        {
+          "at": 118639,
+          "text": "Meaning weighs most, sound less, shape least."
+        },
+        {
+          "at": 121835,
+          "text": "A radical stays a hidden grouping signal until three of its characters are in your study set."
+        }
+      ]
+    },
+    {
+      "id": "s6_footholds",
+      "title": "Footholds, not cards",
+      "page": "scenes/s6_footholds.html",
+      "start": 129634,
+      "duration": 26845,
+      "cues": [
+        {
+          "at": 130434,
+          "text": "A word that is still hard can carry up to two helper cards, picked from your own project dictionary."
+        },
+        {
+          "at": 137403,
+          "text": "First, a word that shares a character and is known or easier:"
+        },
+        {
+          "at": 141599,
+          "text": "问 and 问题."
+        },
+        {
+          "at": 142168,
+          "text": "Then a component from the decomposition:"
+        },
+        {
+          "at": 144941,
+          "text": "口."
+        },
+        {
+          "at": 145012,
+          "text": "Then a word at the same HSK level."
+        },
+        {
+          "at": 147359,
+          "text": "Helpers are footholds shown beside the target."
+        },
+        {
+          "at": 150559,
+          "text": "They never enter the queue, never become cards, and never receive a review."
+        }
+      ]
+    },
+    {
+      "id": "s7_holdout",
+      "title": "The honest test",
+      "page": "scenes/s7_holdout.html",
+      "start": 156479,
+      "duration": 33679,
+      "cues": [
+        {
+          "at": 157279,
+          "text": "An ordering that looks better on the cards it chose has proved nothing."
+        },
+        {
+          "at": 162258,
+          "text": "So the station freezes a holdout:"
+        },
+        {
+          "at": 164534,
+          "text": "fifty to one hundred words, drawn once by HSK level, never scheduled, never taught."
+        },
+        {
+          "at": 170153,
+          "text": "It probes them on days one, three, seven, fourteen, thirty and sixty."
+        },
+        {
+          "at": 174706,
+          "text": "Probes are tagged and excluded from FSRS and from ordinary statistics."
+        },
+        {
+          "at": 179613,
+          "text": "Only this held-out recall is unconfounded;"
+        },
+        {
+          "at": 182459,
+          "text": "the default stays the frequency order until learners show otherwise."
+        },
+        {
+          "at": 187224,
+          "text": "It is an association, not proof."
+        }
+      ]
+    }
+  ],
+  "stylesheet": "../lib/theme.css"
+}

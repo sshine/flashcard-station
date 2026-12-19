@@ -156,6 +156,9 @@
             --out-dir $out ${station-app-wasm}/station-app.wasm
           cp ${../crates/station-app/web}/*.* $out/
           cp ${../crates/station-app/web}/icons/* $out/icons/
+          # The narrated explainer at /how: a self-contained page exported
+          # from the explainer workspace, with its own fonts and narration.
+          cp -r ${../explainer} $out/how
         '';
         # No installPhase: buildPhase wrote to $out already.
         installPhase = "true";
@@ -210,6 +213,13 @@
           grep -q station_app.js ${frontend}/index.html
           test -f ${frontend}/station_app.js
           test -f ${frontend}/manifest.webmanifest
+          # The explainer travels with the frontend: its entry, manifest,
+          # narration and a scene must all reach the image.
+          test -f ${frontend}/how/index.html
+          test -f ${frontend}/how/manifest.json
+          test -f ${frontend}/how/narration.mp3
+          test -f ${frontend}/how/scenes/s5_built.html
+          test -f ${frontend}/how/fonts/lxgw-wenkai.woff2
           touch $out
         '';
       };

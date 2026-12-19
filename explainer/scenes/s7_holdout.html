@@ -1,0 +1,219 @@
+<!doctype html>
+<html>
+<head>
+<link rel="stylesheet" href="../lib/scene.css">
+<script src="../lib/clock.js"></script>
+<meta charset="utf-8">
+<title>The honest test</title>
+<script src="../lib/anim.js"></script>
+<link rel="preload" as="font" href="../fonts/lxgw-wenkai.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/inter.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/jetbrains-mono.woff2" crossorigin>
+<style>
+  #divider { position:absolute; left:792px; top:238px; width:2px; height:620px; background:var(--rule); transform-origin:top; }
+  .sideh { position:absolute; top:238px; }
+  #lh { left:148px; width:600px; }
+  #rh { left:832px; width:1000px; }
+  .sideh .num { font-family:var(--mono); font-size:15px; letter-spacing:0.2em; color:var(--accent); text-transform:uppercase; }
+  .sideh .st { margin-top:8px; font-family:var(--sans); font-weight:800; font-size:42px; letter-spacing:-0.03em; line-height:1.08; }
+  #pool { position:absolute; left:160px; top:372px; display:grid; grid-template-columns:repeat(6, 72px); gap:8px; }
+  #pool .tile { width:72px; height:64px; padding:0; display:flex; align-items:center; justify-content:center; background:var(--paper); border:1px solid #cfc8b9; }
+  #pool .tile .glyph { font-size:37px; }
+  #frozen { position:absolute; left:360px; top:728px; transform:rotate(-3deg); opacity:0; }
+  #frozen .stamp { font-size:20px; padding:8px 16px 6px; background:var(--bg); }
+  #poolnotes { position:absolute; left:148px; top:796px; width:620px; }
+  #poolnotes .line { display:flex; gap:12px; align-items:baseline; margin-top:8px; font-family:var(--sans); font-size:20px; color:var(--muted); white-space:nowrap; }
+  #poolnotes .line b { color:var(--ink); font-weight:700; }
+  #poolnotes .mk { font-family:var(--mono); font-size:14px; color:var(--accent); letter-spacing:0.1em; }
+
+  #probe { position:absolute; left:832px; top:350px; width:1000px; height:190px; }
+  #probe .axis { position:absolute; left:40px; right:30px; top:96px; height:2px; background:var(--ink); }
+  .ptick { position:absolute; top:96px; width:0; }
+  .ptick .dot { position:absolute; left:-8px; top:-8px; width:16px; height:16px; border-radius:50%; background:var(--accent); }
+  .ptick .dl { position:absolute; left:-60px; top:26px; width:120px; text-align:center; font-family:var(--mono); font-size:16px; font-weight:600; color:var(--ink); }
+  .ptick .dl small { display:block; margin-top:2px; font-family:var(--mono); font-size:11px; font-weight:500; letter-spacing:0.1em; color:var(--muted); text-transform:uppercase; }
+  #ring { position:absolute; width:52px; height:52px; margin-left:-26px; margin-top:-26px; border:2.5px solid var(--accent); border-radius:50%; opacity:0; }
+  #primlab { position:absolute; left:690px; top:10px; font-family:var(--mono); font-size:13px; font-weight:600; letter-spacing:0.12em; color:var(--accent); text-transform:uppercase; white-space:nowrap; }
+
+  #excl { position:absolute; left:832px; top:552px; width:1000px; }
+  #excl .row { display:flex; align-items:center; gap:12px; margin-top:12px; flex-wrap:wrap; }
+  #excl .xchip { position:relative; display:inline-flex; align-items:center; gap:8px; padding:7px 13px; border:1px solid #cfc8b9; background:var(--paper); font-family:var(--mono); font-size:14px; letter-spacing:0.06em; text-transform:uppercase; color:var(--muted); }
+  #excl .xchip::after { content:""; position:absolute; left:4px; right:4px; top:50%; height:1.5px; background:var(--accent); transform:rotate(-3deg); }
+  #excl .tagged { border-color:var(--accent); color:var(--accent); background:var(--accent-soft); }
+  #excl .xchip.tagged::after { display:none; }
+
+  #arms { position:absolute; left:832px; top:652px; width:1000px; display:flex; gap:18px; }
+  .arm { flex:1; position:relative; padding:16px 20px 14px; background:var(--paper); border:1px solid #cfc8b9; min-height:132px; }
+  .arm .k { font-family:var(--mono); font-size:13px; letter-spacing:0.16em; text-transform:uppercase; color:var(--muted); }
+  .arm .t { margin-top:6px; font-family:var(--sans); font-weight:800; font-size:24px; letter-spacing:-0.01em; }
+  .arm .d { margin-top:5px; font-family:var(--sans); font-size:17px; line-height:1.35; color:var(--muted); }
+  .arm .verdict { position:absolute; right:14px; top:14px; font-family:var(--mono); font-size:12px; font-weight:600; letter-spacing:0.12em; text-transform:uppercase; padding:5px 9px 4px; border:1.5px solid var(--accent); color:var(--accent); }
+  .arm.good { border-color:var(--accent); background:#fffaf6; }
+  .arm.good .verdict { background:var(--accent); color:#fff; }
+
+  #decide { position:absolute; left:832px; top:826px; width:1000px; padding:14px 20px 13px; border:1px solid var(--ink); background:var(--paper); }
+  #decide .rule { font-family:var(--sans); font-size:23px; font-weight:700; }
+  #decide .rule b { color:var(--accent); }
+  #decide .small { margin-top:5px; font-family:var(--mono); font-size:13px; letter-spacing:0.03em; color:var(--muted); }
+
+  #finalstamp { position:absolute; left:1360px; top:920px; transform:rotate(-2deg); opacity:0; }
+  #finalstamp .stamp { font-size:20px; padding:10px 18px 8px; background:rgba(255,253,248,0.92); }
+  #finalcap { position:absolute; left:148px; top:926px; right:740px; font-family:Georgia, serif; font-style:italic; font-size:26px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="rail" id="rail">
+    <div class="num">07</div>
+    <div class="cn">检验</div>
+    <div class="foot">how it remembers</div>
+  </aside>
+
+  <header class="mast" id="mast">
+    <div class="kicker">Spaced repetition · <b>07 / 07</b> — the holdout</div>
+    <div class="headline" style="font-size:62px">The honest test</div>
+    <div class="thick" id="mastrule" style="margin-top:22px"></div>
+  </header>
+
+  <div id="divider" class="hidden0"></div>
+
+  <div class="sideh" id="lh">
+    <div class="num">01 · the holdout</div>
+    <div class="st">A frozen pool,<br>never taught.</div>
+  </div>
+
+  <div id="pool"></div>
+  <div id="frozen"><span class="stamp">Frozen at assignment</span></div>
+
+  <div id="poolnotes">
+    <div class="line hidden0" id="pn1"><span class="mk">01</span><span><b>50–100 words</b>, drawn once · stratified by HSK level</span></div>
+    <div class="line hidden0" id="pn2"><span class="mk">02</span><span>Never scheduled &nbsp;·&nbsp; probes never update FSRS</span></div>
+    <div class="line hidden0" id="pn3"><span class="mk">03</span><span>Seen in a paste? <b>Contaminated</b> — excluded, and counted</span></div>
+  </div>
+
+  <div class="sideh hidden0" id="rh">
+    <div class="num">02 · the probe clock</div>
+    <div class="st">Probes on a fixed clock.</div>
+  </div>
+
+  <div id="probe">
+    <div class="axis hidden0" id="axis"></div>
+    <div class="ptick" id="t1" style="left:92px"><div class="dot"></div><div class="dl">day 1</div></div>
+    <div class="ptick" id="t2" style="left:264px"><div class="dot"></div><div class="dl">day 3</div></div>
+    <div class="ptick" id="t3" style="left:436px"><div class="dot"></div><div class="dl">day 7</div></div>
+    <div class="ptick" id="t4" style="left:608px"><div class="dot"></div><div class="dl">day 14</div></div>
+    <div class="ptick" id="t5" style="left:780px"><div class="dot"></div><div class="dl">day 30<small>primary</small></div></div>
+    <div class="ptick" id="t6" style="left:952px"><div class="dot" style="background:var(--ink)"></div><div class="dl">day 60<small>durability</small></div></div>
+    <div id="ring"></div>
+    <div id="primlab">day 30 — the pre-registered endpoint</div>
+  </div>
+
+  <div id="excl" class="hidden0">
+    <div class="label">probes are real reviews, tagged and set apart</div>
+    <div class="row">
+      <span class="xchip tagged" style="text-decoration:none">is_probe = true</span>
+      <span class="xchip">no card created</span>
+      <span class="xchip">no FSRS memory</span>
+      <span class="xchip">no ordinary retention</span>
+    </div>
+  </div>
+
+  <div id="arms">
+    <div class="arm hidden0" id="armA">
+      <div class="k">arm a · trained</div>
+      <div class="t">The cards the scheduler chose</div>
+      <div class="d">Items and intervals were chosen by the scheduler itself. Descriptive — never evidence for an ordering.</div>
+      <div class="verdict">not evidence</div>
+    </div>
+    <div class="arm good hidden0" id="armB">
+      <div class="k">arm b · holdout</div>
+      <div class="t">Same items. Same clock. Every arm.</div>
+      <div class="d">Never trained, probed identically whatever the ordering. The only unconfounded measure.</div>
+      <div class="verdict">the evidence</div>
+    </div>
+  </div>
+
+  <div id="decide" class="hidden0">
+    <div class="rule">The default stays <b>frequency order</b> until learners earn the change.</div>
+    <div class="small">pre-registered: n ≥ 30 · ≥ 5 discordant pairs · CI excludes 0 · ≤ +10% reviews · two independent texts</div>
+  </div>
+
+  <div id="finalcap" class="hidden0">An ordering is a hypothesis. The holdout is how the station checks it.</div>
+  <div id="finalstamp"><span class="stamp">It is an association, not proof.</span></div>
+
+  <div class="credit">chinese.shine.town · holdout protocol</div>
+</div>
+
+<script>
+(function () {
+  const GLYPHS = ["好","妈","吗","吃","喝","猫","狗","狼","明","你","他","们","说","话","语","读","写","想","爱","安","字","家","国","看","朋","友","学","校","花","茶"];
+  const pool = document.getElementById("pool");
+  const tiles = GLYPHS.map((g) => {
+    const d = document.createElement("div");
+    d.className = "tile";
+    const s = document.createElement("span");
+    s.className = "glyph";
+    s.textContent = g;
+    d.append(s);
+    pool.append(d);
+    return d;
+  });
+  // Probe ticks: index 0..5 with the x positions in CSS (92, 264, ...).
+  const ticks = [1, 2, 3, 4, 5, 6].map((i) => document.getElementById("t" + i));
+
+  window.render = function () {
+    enter("rail", -800, 400, 14);
+    enter("mast", -800, 400, 22);
+    fadeIn("mastrule", 100, 700);
+    const dv = seg(800, 1500);
+    document.getElementById("divider").style.opacity = dv;
+    document.getElementById("divider").style.transform = "scaleY(" + dv + ")";
+    enter("lh", 800, 600, 16);
+    enter("rh", 5600, 600, 16);
+
+    // The holdout pool is dealt as the narration says it is frozen.
+    for (let i = 0; i < tiles.length; i++) {
+      const t0 = 6000 + i * 85;
+      const u = seg(t0, t0 + 320);
+      tiles[i].style.opacity = u;
+      tiles[i].style.transform = "translateY(" + ((1 - u) * 12) + "px)";
+    }
+    const fr = seg(5900, 6400);
+    document.getElementById("frozen").style.opacity = fr;
+    document.getElementById("frozen").style.transform = "rotate(-4deg) scale(" + (0.9 + 0.1 * fr) + ")";
+
+    fadeIn("pn1", 8300, 500);
+    fadeIn("pn2", 9600, 500);
+    fadeIn("pn3", 11300, 500);
+
+    // Probe clock: axis, then one tick per day named.
+    fadeIn("axis", 13900, 700);
+    const tickAt = [14600, 15400, 16100, 16800, 17400, 18000];
+    for (let i = 0; i < ticks.length; i++) {
+      enter(ticks[i], tickAt[i], 420, 10);
+    }
+    const ringU = seg(18226, 18800);
+    const ring = document.getElementById("ring");
+    ring.style.left = "780px"; ring.style.top = "96px";
+    ring.style.opacity = ringU;
+    ring.style.transform = "scale(" + (0.7 + 0.3 * ringU) + ")";
+    fadeIn("primlab", 18400, 500);
+
+    enter("excl", 18600, 600, 14);
+
+    enter("armA", 23300, 650, 16);
+    enter("armB", 24100, 650, 16);
+
+    enter("decide", 26000, 650, 16);
+
+    enter("finalcap", 30200, 600, 8);
+    const st = seg(30745, 31400);
+    const fs = document.getElementById("finalstamp");
+    fs.style.opacity = st;
+    fs.style.transform = "rotate(-2deg) scale(" + (0.86 + 0.14 * st) + ")";
+  };
+  window.render();
+})();
+</script>
+</body>
+</html>

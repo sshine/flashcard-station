@@ -1,0 +1,337 @@
+/* theme.css — the print-workbook look for "How the station remembers".
+ *
+ * Warm paper, black ink, one vermilion accent, hairline rules, square
+ * practice grids. Morgue-print restraint; the only loud colours are the
+ * four rating buttons, and they are the app's own. Chinese glyphs are set in
+ * LXGW WenKai (霞鹜文楷), a kai face; Latin display in Inter; labels, pinyin
+ * and formulas in JetBrains Mono or spaced capitals.
+ *
+ * The @font-face rules resolve to the same self-hosted subset in the capture
+ * browser (via the copied fonts/ files) and in the published /how page.
+ */
+
+@font-face {
+  font-family: "LXGW WenKai";
+  src: url("../fonts/lxgw-wenkai.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+:root[data-theme="light"] {
+  --bg: #fbfaf4;
+  --paper: #fffdf8;
+  --panel: #f2efe5;
+  --panel2: #fffdf8;
+  --panel-border: #1a181522;
+  --ink: #141210;
+  --muted: #6b655b;
+  --faint: #9a9488;
+  --rule: #1c1916;
+  --hair: #c9c3b6;
+  --accent: #cf231c;
+  --accent-soft: #f6e4e0;
+  --accent2: #a4651c;
+  --tag-bg: rgba(207, 35, 28, 0.08);
+  --danger: #cf231c;
+  --ok: #2c7a4b;
+  --again: #c7261f;
+  --hard: #bd7418;
+  --good: #2c7a4b;
+  --easy: #2a5d9c;
+  --sans: "Inter", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --cn: "LXGW WenKai", "Noto Serif CJK SC", serif;
+}
+
+html,
+body {
+  color: var(--ink);
+  font-family: var(--sans);
+  background: var(--bg);
+}
+body {
+  background: var(--bg);
+}
+.stage {
+  background: var(--bg);
+}
+
+/* --- shared print furniture ------------------------------------------------ */
+
+.rail {
+  position: absolute;
+  left: 42px;
+  top: 58px;
+  bottom: 54px;
+  width: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+.rail .num {
+  font-family: var(--sans);
+  font-weight: 900;
+  font-size: 46px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--accent);
+}
+.rail .cn {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  font-family: var(--cn);
+  font-size: 30px;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+.rail .foot {
+  margin-top: auto;
+  writing-mode: vertical-rl;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.mast {
+  position: absolute;
+  left: 148px;
+  right: 84px;
+  top: 52px;
+}
+.kicker {
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.kicker b {
+  color: var(--accent);
+  font-weight: 600;
+}
+.headline {
+  margin-top: 8px;
+  font-family: var(--sans);
+  font-weight: 800;
+  font-size: 66px;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+.headline .cn {
+  font-family: var(--cn);
+  font-weight: 400;
+  font-size: 78px;
+  letter-spacing: 0;
+  color: var(--accent);
+  vertical-align: -4px;
+  margin: 0 0.08em;
+}
+.thick {
+  height: 2px;
+  background: var(--rule);
+}
+.hair {
+  height: 1px;
+  background: var(--hair);
+}
+.dotted {
+  height: 0;
+  border-top: 1px dotted var(--faint);
+}
+
+.label {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.label.red {
+  color: var(--accent);
+}
+.cn {
+  font-family: var(--cn);
+  font-weight: 400;
+}
+.mono {
+  font-family: var(--mono);
+}
+.muted {
+  color: var(--muted);
+}
+.red {
+  color: var(--accent);
+}
+.serif {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+/* Practice box, 米字格 in hairline; the character sits on top. */
+.hzbox {
+  position: relative;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.hzbox.red {
+  border-color: var(--accent);
+}
+.hzbox::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(
+      to right,
+      transparent calc(50% - 0.5px),
+      #dad4c6 calc(50% - 0.5px),
+      #dad4c6 calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(50% - 0.5px),
+      #dad4c6 calc(50% - 0.5px),
+      #dad4c6 calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.5px),
+      #e9e4d8 calc(50% - 0.5px),
+      #e9e4d8 calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      -45deg,
+      transparent calc(50% - 0.5px),
+      #e9e4d8 calc(50% - 0.5px),
+      #e9e4d8 calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    );
+}
+.hzbox .glyph {
+  position: relative;
+  font-family: var(--cn);
+  line-height: 1;
+  color: var(--ink);
+  transform: translateY(-0.02em);
+}
+.hzbox.red .glyph {
+  color: var(--ink);
+}
+
+/* Small related-character tile, as in the workbook's "Also with" grid. */
+.tile {
+  background: var(--paper);
+  border: 1px solid #cfc8b9;
+  text-align: center;
+  padding: 12px 6px 10px;
+}
+.tile .glyph {
+  font-family: var(--cn);
+  line-height: 1;
+  color: var(--ink);
+}
+.tile .py {
+  margin-top: 7px;
+  font-family: var(--sans);
+  font-size: 17px;
+  color: var(--muted);
+}
+.tile .gl {
+  margin-top: 2px;
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* A small inline chip / stamp. */
+.stamp {
+  display: inline-block;
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 7px 14px 6px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #cfc8b9;
+  background: var(--paper);
+  padding: 6px 13px;
+  font-family: var(--mono);
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.pill.red {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.formula {
+  font-family: var(--mono);
+  font-size: 25px;
+  line-height: 1.75;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.formula .hl {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.credit {
+  position: absolute;
+  right: 84px;
+  bottom: 46px;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.pagefoot {
+  position: absolute;
+  left: 148px;
+  bottom: 46px;
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--faint);
+}

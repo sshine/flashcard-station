@@ -1,0 +1,207 @@
+<!doctype html>
+<html>
+<head>
+<link rel="stylesheet" href="../lib/scene.css">
+<script src="../lib/clock.js"></script>
+<meta charset="utf-8">
+<title>Order, not scheduling</title>
+<script src="../lib/anim.js"></script>
+<link rel="preload" as="font" href="../fonts/lxgw-wenkai.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/inter.woff2" crossorigin>
+<link rel="preload" as="font" href="../fonts/jetbrains-mono.woff2" crossorigin>
+<style>
+  #divider { position:absolute; left:898px; top:238px; width:2px; height:716px; background:var(--rule); transform-origin:top; }
+  .colhead { position:absolute; top:238px; }
+  #lh { left:148px; width:660px; }
+  #rh { left:956px; width:860px; }
+  .colhead .num { font-family:var(--mono); font-size:15px; letter-spacing:0.2em; color:var(--accent); text-transform:uppercase; }
+  .colhead .st { margin-top:8px; font-family:var(--sans); font-weight:800; font-size:52px; letter-spacing:-0.03em; line-height:1.05; }
+  .colhead .ds { margin-top:12px; font-family:var(--sans); font-size:23px; line-height:1.4; color:var(--muted); }
+  .colhead .ds b { color:var(--ink); }
+  #fsrscard { position:absolute; left:148px; top:474px; width:680px; height:300px; display:flex; background:var(--paper); border:2px solid var(--ink); }
+  #fsrscard .leftp { flex:1; padding:24px 26px; }
+  #fsrscard .glyph { font-family:var(--cn); font-size:76px; line-height:1; }
+  #fsrscard .meta { margin-top:8px; font-family:var(--sans); font-size:20px; color:var(--muted); }
+  #fsrscard .stats { display:flex; gap:34px; margin-top:22px; }
+  #fsrscard .stat .k { font-family:var(--mono); font-size:13px; letter-spacing:0.16em; color:var(--muted); text-transform:uppercase; }
+  #fsrscard .stat .v { margin-top:4px; font-family:var(--sans); font-weight:800; font-size:30px; letter-spacing:-0.02em; }
+  #fsrscard .lockp { width:206px; border-left:1px solid #cfc8b9; background:#f7f4ea; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  .lock { position:relative; width:44px; height:36px; border:3px solid var(--ink); }
+  .lock::before { content:""; position:absolute; left:7px; top:-27px; width:24px; height:24px; border:3px solid var(--ink); border-bottom:none; border-radius:13px 13px 0 0; }
+  .lock::after { content:""; position:absolute; left:16px; top:9px; width:6px; height:14px; background:var(--ink); }
+  .lockp .lt { text-align:center; font-family:var(--mono); font-size:14px; font-weight:600; letter-spacing:0.16em; text-transform:uppercase; line-height:1.7; color:var(--ink); }
+  .lockp .lt span { color:var(--accent); }
+  #noswitch { position:absolute; left:148px; top:818px; font-family:var(--mono); font-size:16px; letter-spacing:0.04em; color:var(--muted); }
+  #noswitch b { color:var(--accent); font-weight:600; }
+  #noswitch code { font-family:var(--mono); font-size:15px; }
+
+  .wtile { position:absolute; top:402px; width:138px; height:140px; background:var(--paper); border:1px solid #cfc8b9; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .wtile .g { font-family:var(--cn); font-size:54px; line-height:1; }
+  .wtile .p { margin-top:8px; font-family:var(--sans); font-size:16px; color:var(--muted); }
+  .wtile .gl { font-family:var(--sans); font-size:15px; font-weight:700; }
+  #tWm { border:2px solid var(--accent); background:#fffaf6; }
+  .wtile .ord { position:absolute; top:-24px; left:0; font-family:var(--mono); font-size:13px; letter-spacing:0.12em; color:var(--faint); }
+  #deforder { position:absolute; left:956px; top:556px; font-family:var(--sans); font-size:21px; color:var(--muted); }
+  #deforder b { color:var(--ink); }
+  #hintlab { position:absolute; left:956px; top:588px; right:84px; display:flex; align-items:center; gap:14px; }
+  #hintlab .q { font-family:Georgia, serif; font-style:italic; font-size:23px; color:var(--muted); }
+  #hintlab .q b { font-family:var(--cn); font-style:normal; font-weight:400; color:var(--ink); font-size:26px; }
+  #hintfloat { position:absolute; top:372px; padding:4px 10px; background:var(--accent); color:#fff; font-family:var(--mono); font-size:14px; font-weight:600; letter-spacing:0.08em; white-space:nowrap; }
+  #decay { position:absolute; left:956px; top:638px; width:880px; height:284px; }
+  #decay .hd { display:flex; align-items:baseline; justify-content:space-between; }
+  #decay .bars { position:relative; height:154px; margin-top:18px; border-bottom:2px solid var(--ink); }
+  .dbar { position:absolute; left:0; bottom:0; width:98px; background:var(--accent); }
+  .dbar.lab { background:transparent; border:1.5px dashed var(--faint); border-bottom:none; }
+  .dbarwrap { position:absolute; bottom:0; width:98px; height:154px; }
+  .dbarwrap .val { position:absolute; left:0; width:98px; text-align:center; font-family:var(--sans); font-weight:800; font-size:24px; }
+  .dbarwrap .xk { position:absolute; left:0; width:98px; text-align:center; top:166px; font-family:var(--mono); font-size:14px; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); }
+  #hintformula { position:absolute; left:956px; top:880px; font-family:var(--mono); font-size:21px; color:var(--ink); }
+  #hintformula .hl { color:var(--accent); font-weight:600; }
+  #hintformula .n { color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="rail" id="rail">
+    <div class="num">04</div>
+    <div class="cn">次序</div>
+    <div class="foot">how it remembers</div>
+  </aside>
+
+  <header class="mast" id="mast">
+    <div class="kicker">Spaced repetition · <b>04 / 07</b> — what may change</div>
+    <div class="headline" style="font-size:62px">Order, not scheduling</div>
+    <div class="thick" id="mastrule" style="margin-top:22px"></div>
+  </header>
+
+  <div id="divider" class="hidden0"></div>
+
+  <div class="colhead" id="lh">
+    <div class="num">01 · review schedule</div>
+    <div class="st">Always FSRS-6.</div>
+    <div class="ds">When a card you already have comes back. <b>A hint never touches</b> stability, difficulty, the due date, or a lapse.</div>
+  </div>
+
+  <div id="fsrscard" class="hidden0">
+    <div class="leftp">
+      <div class="glyph">文明</div>
+      <div class="meta">wénmíng · civilization</div>
+      <div class="stats">
+        <div class="stat"><div class="k">stability</div><div class="v">10.96 d</div></div>
+        <div class="stat"><div class="k">difficulty</div><div class="v">2.1</div></div>
+        <div class="stat"><div class="k">next review</div><div class="v">day 13</div></div>
+      </div>
+    </div>
+    <div class="lockp">
+      <div class="lock"></div>
+      <div class="lt"><span>FSRS</span> decides</div>
+      <div class="lt" style="color:var(--muted);font-weight:500">hints never enter here</div>
+    </div>
+  </div>
+  <div id="noswitch" class="hidden0">Only the <b>order of new words</b> is switchable — <code>STATION_SRS_ALGORITHM</code></div>
+
+  <div class="colhead hidden0" id="rh">
+    <div class="num">02 · new-word order</div>
+    <div class="st">What you meet first.</div>
+    <div class="ds">A word becomes a card the first time a session shows it.</div>
+  </div>
+
+  <div class="wtile hidden0" id="tJy" style="left:968px"><span class="ord" id="oJy">1</span><span class="g">君子</span><span class="p">jūnzǐ</span><span class="gl">gentleman</span></div>
+  <div class="wtile hidden0" id="tYg" style="left:1122px"><span class="ord" id="oYg">2</span><span class="g">牙膏</span><span class="p">yágāo</span><span class="gl">toothpaste</span></div>
+  <div class="wtile hidden0" id="tWm" style="left:1276px"><span class="ord" id="oWm">3</span><span class="g">文明</span><span class="p">wénmíng</span><span class="gl">civilization</span></div>
+  <div class="wtile hidden0" id="tPy" style="left:1430px"><span class="ord" id="oPy">4</span><span class="g">朋友</span><span class="p">péngyou</span><span class="gl">friend</span></div>
+
+  <div id="hintfloat" class="hidden0">hint · c = <span id="cval">0.9</span></div>
+
+  <div id="deforder" class="hidden0">Default order: <b>the archive harvested them</b>, first seen first.</div>
+
+  <div id="hintlab" class="hidden0">
+    <span class="pill red">opt-in dialogue analysis</span>
+    <span class="q">“<b>这个词我一直记不住</b>” — a word that showed difficulty.</span>
+  </div>
+
+  <div id="decay" class="hidden0">
+    <div class="hd">
+      <span class="label red">the hint decays with real reviews</span>
+      <span class="label">new words only</span>
+    </div>
+    <div class="bars">
+      <div class="dbarwrap" style="left:40px"><div class="dbar" id="bar0"></div><div class="val" id="val0">0.9</div><div class="xk">new</div></div>
+      <div class="dbarwrap" style="left:250px"><div class="dbar" id="bar1"></div><div class="val" id="val1">0.6</div><div class="xk">1st review</div></div>
+      <div class="dbarwrap" style="left:460px"><div class="dbar" id="bar2"></div><div class="val" id="val2">0.3</div><div class="xk">2nd review</div></div>
+      <div class="dbarwrap" style="left:670px"><div class="dbar lab" id="bar3"></div><div class="val" id="val3">0</div><div class="xk">3rd review</div></div>
+    </div>
+  </div>
+  <div id="hintformula" class="hlhidden" style="opacity:0">weight = <span class="hl">c</span> · max(0, 1 − reviews / <span class="hl">3</span>)</div>
+
+  <div class="credit">chinese.shine.town · fsrs-6</div>
+</div>
+
+<script>
+(function () {
+  const TILES = [
+    { id: "tJy", ord: "oJy", from: 968, to: 1122, fromN: 1, toN: 2 },
+    { id: "tYg", ord: "oYg", from: 1122, to: 1276, fromN: 2, toN: 3 },
+    { id: "tWm", ord: "oWm", from: 1276, to: 968, fromN: 3, toN: 1 },
+    { id: "tPy", ord: "oPy", from: 1430, to: 1430, fromN: 4, toN: 4 },
+  ];
+  const MAXBAR = 120;
+  function geth(id, t0, t1, frac, floor) {
+    const u = seg(t0, t1);
+    const el = document.getElementById(id);
+    el.style.height = (frac * MAXBAR * u + (floor || 0)) + "px";
+  }
+  window.render = function () {
+    enter("rail", -800, 400, 14);
+    enter("mast", -800, 400, 22);
+    fadeIn("mastrule", 100, 700);
+    // Divider draws down at "Two decisions stay apart."
+    const u = seg(800, 1500);
+    document.getElementById("divider").style.opacity = u;
+    document.getElementById("divider").style.transform = "scaleY(" + u + ")";
+    enter("lh", 800, 600, 16);
+    enter("rh", 6562, 600, 16);
+    enter("fsrscard", 2600, 700, 20);
+    fadeIn("noswitch", 8600, 600);
+    // Tiles enter with the new-order column.
+    enter("tJy", 7200, 550, 16);
+    enter("tYg", 7360, 550, 16);
+    enter("tWm", 7520, 550, 16);
+    enter("tPy", 7680, 550, 16);
+    fadeIn("deforder", 9108, 600);
+    // The hint attaches; the tile is promoted around 19.3s.
+    fadeIn("hintlab", 12324, 600);
+    const promote = seg(19350, 20350);
+    for (const t of TILES) {
+      const el = document.getElementById(t.id);
+      el.style.left = lerp(t.from, t.to, promote) + "px";
+      const n = Math.round(lerp(t.fromN, t.toN, promote));
+      document.getElementById(t.ord).textContent = String(n);
+    }
+    const hf = document.getElementById("hintfloat");
+    hf.style.left = (lerp(1276, 968, promote) + 12) + "px";
+    fadeIn("hintfloat", 12324, 500);
+    fadeIn("cval", 17015, 500);
+    // Decay bars.
+    fadeIn("decay", 19226, 500);
+    geth("bar0", 19600, 20400, 1.0);
+    geth("bar1", 21000, 21800, 0.667);
+    geth("bar2", 22200, 23000, 0.333);
+    // The last bar stays an empty outline; its value settles to zero.
+    const z = seg(23400, 24200);
+    document.getElementById("bar3").style.height = (0 * z) + "px";
+    document.getElementById("val0").style.opacity = seg(20200, 20600);
+    document.getElementById("val1").style.opacity = seg(21600, 22000);
+    document.getElementById("val2").style.opacity = seg(22800, 23200);
+    document.getElementById("val3").style.opacity = seg(23800, 24200);
+    document.getElementById("val0").style.bottom = (seg(19600, 20400) * MAXBAR + 10) + "px";
+    document.getElementById("val1").style.bottom = (seg(21000, 21800) * 0.667 * MAXBAR + 10) + "px";
+    document.getElementById("val2").style.bottom = (seg(22200, 23000) * 0.333 * MAXBAR + 10) + "px";
+    document.getElementById("val3").style.bottom = "10px";
+    fadeIn("hintformula", 19600, 600);
+  };
+  window.render();
+})();
+</script>
+</body>
+</html>
