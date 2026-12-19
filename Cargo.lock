@@ -3228,7 +3228,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "station-app"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "card-rs",
  "console_error_panic_hook",
@@ -3243,7 +3243,7 @@ dependencies = [
 
 [[package]]
 name = "station-pipeline"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "hanconv",
@@ -3259,7 +3259,7 @@ dependencies = [
 
 [[package]]
 name = "station-server"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "axum",
  "axum-extra",
@@ -3294,18 +3294,18 @@ dependencies = [
 
 [[package]]
 name = "station-srs"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "station-srs-components"
-version = "0.2.4"
+version = "0.3.0"
 
 [[package]]
 name = "station-store"
-version = "0.2.4"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "hanconv",
