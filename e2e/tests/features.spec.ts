@@ -131,6 +131,52 @@ test("a training set draws its histogram, and Keep going starts another", async 
   });
 });
 
+test("Keep going! shows no card from the finished set while the next one loads", async ({
+  page,
+  context,
+}) => {
+  const created = await context.request.post(`${BASE}/api/projects`, {
+    data: { name: "Keep going" },
+  });
+  const project = (await created.json()) as { id: string };
+  await paste(page, "好女。", project.name);
+  await page.goto(`/app#training/${project.id}`);
+  await expect(page.locator(".card3d")).toBeVisible();
+
+  for (let index = 0; index < 20; index += 1) {
+    if (await page.locator(".summary").isVisible()) break;
+    await page.getByRole("button", { name: "Good" }).click();
+    await page.waitForTimeout(100);
+  }
+  await expect(page.locator(".summary")).toBeVisible({ timeout: 10_000 });
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let intercepted!: () => void;
+  const arrived = new Promise<void>((resolve) => {
+    intercepted = resolve;
+  });
+  await page.route(`**/api/projects/${project.id}/queue*`, async (route) => {
+    intercepted();
+    await held;
+    await route.continue();
+  });
+
+  await page.getByRole("button", { name: "Keep going!" }).click();
+  await arrived;
+  // The old set's words are gone: a loading note stands in until the next
+  // queue answers.
+  await expect(page.locator(".loading")).toBeVisible();
+  await expect(page.locator(".card3d")).toHaveCount(0);
+
+  release();
+  await expect(page.locator(".summary")).toContainText("No incoming words", {
+    timeout: 10_000,
+  });
+});
+
 test("the agent page builds the conversation around words rated Again", async ({
   page,
   context,

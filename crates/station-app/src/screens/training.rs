@@ -58,6 +58,7 @@ pub fn Training(
             let size = settings.get_untracked().session_size;
             set_loaded.set(false);
             set_error.set(String::new());
+            set_cards.set(Vec::new());
             set_helpers.set(Vec::new());
             set_helpers_for.set(String::new());
             set_hint_open.set(false);
