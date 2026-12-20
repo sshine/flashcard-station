@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM word_complex_words WHERE project_id = $1 AND target_word_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2cc718d329f269224553dcd92863967ce67f34a6576f2b4fdcca7cf3e606965f"
+}

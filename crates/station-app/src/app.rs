@@ -21,6 +21,11 @@ pub enum Screen {
     Load(String),
     /// A project's whole vocabulary.
     Dictionary(api::Project),
+    /// The Exercises tab: the project picker, one project's sets, the
+    /// generation picker and one generated set.
+    Exercises(Option<api::Project>),
+    ExerciseGenerate(api::Project),
+    ExerciseSet(String),
     /// Totals, per-project progress and the last two weeks of activity.
     Stats,
 }
@@ -37,6 +42,10 @@ impl Screen {
             Screen::Loads(Some(project)) => format!("loads/{}", project.id),
             Screen::Load(dump_id) => format!("load/{dump_id}"),
             Screen::Dictionary(project) => format!("dictionary/{}", project.id),
+            Screen::Exercises(None) => "exercises".to_owned(),
+            Screen::Exercises(Some(project)) => format!("exercises/{}", project.id),
+            Screen::ExerciseGenerate(project) => format!("exercises/{}/generate", project.id),
+            Screen::ExerciseSet(id) => format!("exercises/set/{id}"),
             Screen::Stats => "stats".to_owned(),
         }
     }
@@ -55,6 +64,9 @@ enum Route {
     Loads(Option<String>),
     Load(String),
     Dictionary(String),
+    Exercises(Option<String>),
+    ExerciseGenerate(String),
+    ExerciseSet(String),
     Stats,
 }
 
@@ -79,6 +91,20 @@ fn route_from_hash(hash: &str) -> Route {
             }
             if let Some(id) = other.strip_prefix("dictionary/") {
                 return Route::Dictionary(id.to_owned());
+            }
+            if other == "exercises" {
+                return Route::Exercises(None);
+            }
+            if let Some(id) = other.strip_prefix("exercises/set/") {
+                return Route::ExerciseSet(id.to_owned());
+            }
+            if let Some(rest) = other.strip_prefix("exercises/") {
+                if let Some(id) = rest.strip_suffix("/generate") {
+                    return Route::ExerciseGenerate(id.to_owned());
+                }
+                if !rest.contains('/') {
+                    return Route::Exercises(Some(rest.to_owned()));
+                }
             }
             Route::Root
         }
@@ -125,8 +151,36 @@ pub fn App() -> impl IntoView {
             Route::Projects => set_screen.set(Screen::Projects),
             Route::Settings => set_screen.set(Screen::Settings),
             Route::Loads(None) => set_screen.set(Screen::Loads(None)),
+            Route::Exercises(None) => set_screen.set(Screen::Exercises(None)),
+            Route::ExerciseSet(id) => set_screen.set(Screen::ExerciseSet(id)),
             Route::Stats => set_screen.set(Screen::Stats),
             Route::Load(dump_id) => set_screen.set(Screen::Load(dump_id)),
+            Route::Exercises(Some(id)) => {
+                leptos::task::spawn_local(async move {
+                    match api::get::<Vec<api::Project>>("/api/projects").await {
+                        Ok(list) => match list.into_iter().find(|project| project.id == id) {
+                            Some(project) => {
+                                set_screen.set(Screen::Exercises(Some(project)));
+                            }
+                            None => set_screen.set(Screen::Exercises(None)),
+                        },
+                        Err(_) => set_screen.set(Screen::Exercises(None)),
+                    }
+                });
+            }
+            Route::ExerciseGenerate(id) => {
+                leptos::task::spawn_local(async move {
+                    match api::get::<Vec<api::Project>>("/api/projects").await {
+                        Ok(list) => match list.into_iter().find(|project| project.id == id) {
+                            Some(project) => {
+                                set_screen.set(Screen::ExerciseGenerate(project));
+                            }
+                            None => set_screen.set(Screen::Exercises(None)),
+                        },
+                        Err(_) => set_screen.set(Screen::Exercises(None)),
+                    }
+                });
+            }
             Route::Loads(Some(id)) => {
                 if let Screen::Loads(Some(current)) = screen.get_untracked()
                     && current.id == id
@@ -236,6 +290,22 @@ pub fn App() -> impl IntoView {
             .into_any(),
             Screen::Dictionary(project) => view! {
                 <screens::dictionary::Dictionary project set_screen />
+            }
+            .into_any(),
+            Screen::Exercises(None) => view! {
+                <screens::exercises::ExerciseProjects set_screen />
+            }
+            .into_any(),
+            Screen::Exercises(Some(project)) => view! {
+                <screens::exercises::ProjectExercises project set_screen />
+            }
+            .into_any(),
+            Screen::ExerciseGenerate(project) => view! {
+                <screens::exercises::GenerateExercises project set_screen />
+            }
+            .into_any(),
+            Screen::ExerciseSet(set_id) => view! {
+                <screens::exercises::ExerciseSetPage set_id set_screen />
             }
             .into_any(),
             Screen::Stats => view! {

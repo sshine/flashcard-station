@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id, w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level\n           FROM exercise_set_words sw\n           JOIN words w ON w.id = sw.word_id\n           WHERE sw.set_id = $1\n           ORDER BY sw.position ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "char_class",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "char_class"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "05d4b547c3d31cca45c17025e11cad57b92c831f20904dacac655d7a8ac0ada7"
+}

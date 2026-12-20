@@ -28,6 +28,7 @@
 //! conversation's turns together by the `x-opencode-session` header; each
 //! call here sets that key, so a batch and its follow-up share a cache.
 
+pub mod exercise;
 pub mod prompts;
 
 mod slicing;
@@ -180,9 +181,21 @@ impl Llm {
     /// on ~11k reasoning tokens for a dictionary batch — measured at 113s
     /// with reasoning against 8s without it.
     pub async fn ask(&self, system: &str, user: &str) -> Result<String, PipelineError> {
+        self.ask_at(system, user, 0.0).await
+    }
+
+    /// Like [`Llm::ask`], with an explicit sampling temperature: exercise
+    /// sentences ask for a fresh scene each set, so they are not pinned to a
+    /// single greedy answer.
+    pub async fn ask_at(
+        &self,
+        system: &str,
+        user: &str,
+        temperature: f64,
+    ) -> Result<String, PipelineError> {
         let mut request = CompletionRequest::new(user)
             .preamble(system)
-            .temperature(0.0)
+            .temperature(temperature)
             .max_tokens(self.max_tokens)
             .additional_params(serde_json::json!({ "reasoning_effort": "none" }));
         // The gateway routes a conversation's turns together by this key; one

@@ -20,6 +20,7 @@
 mod cache;
 mod dictionary;
 mod error;
+mod exercises;
 mod helpers;
 mod hints;
 mod holdout;
@@ -40,6 +41,15 @@ pub use dictionary::{
     words_of_project,
 };
 pub use error::StoreError;
+pub use exercises::{
+    CharacterComponent, ComplexCandidate, ComplexWord, ExerciseBundle, ExerciseCharacter,
+    ExerciseSentence, ExerciseSet, ExerciseSetView, ExerciseWord, ProjectRelatedWord,
+    auxiliary_words, character_components_for, claim_exercise_set, complex_words,
+    enqueue_exercise_set, ensure_auxiliary_word, exercise_set, exercise_set_phase,
+    exercise_set_targets, exercise_set_view, exercise_sets, exercise_words, fail_exercise_set,
+    finish_exercise_set, known_words_for_project, project_vocabulary_words, recover_exercise_sets,
+    store_complex, store_exercise_character, store_exercise_sentence, word_entry,
+};
 pub use helpers::{HelperCard, HelperSet, HelperWord, word_helpers};
 pub use hints::{
     HintTarget, WordHint, WordHintDraft, dump_hint_targets, insert_hints, project_hints,

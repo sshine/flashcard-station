@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exercise_sets\n           SET status = 'queued', phase = 'queued', updated_at = now()\n           WHERE status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3bceb120a9c028e8cb165d56e48f366999ee358716048a1a82b71b06c0adf509"
+}

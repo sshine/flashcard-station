@@ -1,6 +1,7 @@
 //! The screens: one file each, and the bar they share.
 
 pub mod dictionary;
+pub mod exercises;
 pub mod ingest;
 pub mod load;
 pub mod loads;
@@ -23,6 +24,7 @@ pub fn Header(
 ) -> impl IntoView {
     let tabs = [
         ("Flashcards", Screen::Projects),
+        ("Exercises", Screen::Exercises(None)),
         ("Paste", Screen::Paste),
         ("Stats", Screen::Stats),
         ("Settings", Screen::Settings),

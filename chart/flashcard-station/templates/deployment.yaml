@@ -86,6 +86,7 @@ spec:
             - --desired-retention={{ .Values.training.desiredRetention }}
             - --max-new-cards={{ int64 .Values.training.maxNewCards }}
             - --max-due-cards={{ int64 .Values.training.maxDueCards }}
+            - --exercise-rating-window={{ int64 .Values.training.exerciseRatingWindow }}
             - --tutor-sentences={{ int64 .Values.tutor.sentences }}
             - --tutor-words={{ int64 .Values.tutor.words }}
             - --tutor-struggled-words={{ int64 .Values.tutor.struggledWords }}

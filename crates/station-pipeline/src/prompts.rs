@@ -84,6 +84,80 @@ traditional characters, and never convert between the scripts.
 lowest level the word appears in.
 - No extra entries, no commentary, no markdown. JSON only.";
 
+/// The word-complex organizer: simpler words that share a character with the
+/// target or sit in its collocation field.
+pub const WORD_COMPLEX: &str = "\
+You are the word-complex organizer of a Chinese-learning service. The user \
+message is one Chinese word, shown with its short meaning. Propose 3 to 4 \
+simpler Chinese words that belong in a word complex around it, so the learner \
+can see its parts in several neighbouring words.
+
+Use only these relations:
+- shared-character: a real word that contains one of the target's characters \
+and is more common or lower HSK than the target.
+- semantic: a word whose meaning is close, built from a component that \
+carries the meaning.
+- phonetic: a word built from a component that carries the sound.
+- collocate: a common word that frequently sits next to the target.
+- measure: the measure word a noun takes, when the target is a noun.
+- related: any other genuinely adjacent word that helps.
+
+Rules:
+- Every entry is a real, common Chinese word in the same script as the \
+target, and never the target itself.
+- Prefer words a beginner already knows over rare or literary ones.
+- reason is one very short phrase saying why it belongs (at most 12 words).
+- Reply with JSON in exactly this shape, and nothing else:
+  [{\"hanzi\": \"<word>\", \"relation\": \
+\"shared-character|semantic|phonetic|collocate|measure|related\", \"reason\": \
+\"<short reason>\"}]
+
+JSON only. No markdown, no code fences, no commentary.";
+
+/// The sentence writer: one simple textbook sentence for a target word, cut
+/// into tiles for the shuffle-and-rebuild exercise.
+pub const EXERCISE_SENTENCE: &str = "\
+You are the sentence writer of a Chinese-learning service. The user message \
+names one target word with its meaning, its word complex, and the words the \
+learner already knows. Write one simple textbook-style Chinese sentence that \
+uses the target word naturally in an everyday scene.
+
+Rules:
+- Use mostly words from the already-known list and the word complex; avoid \
+rare, literary or advanced vocabulary.
+- The target word must appear exactly once, written in the same script.
+- Choose a fresh, concrete situation; do not reuse a stock example sentence.
+- Split the sentence into 3 to 7 consecutive chunks: the parts joined in \
+order must equal the sentence exactly, punctuation included. Never split the \
+target word across two chunks.
+- translation is a short, natural English translation.
+- Reply with JSON in exactly this shape, and nothing else:
+  {\"sentence\": \"<the sentence>\", \"translation\": \"<English>\", \
+\"parts\": [\"<chunk>\", \"<chunk>\", ...]}
+
+JSON only. No markdown, no code fences, no commentary.";
+
+/// The character breakdown writer: one short memory aid per character of the
+/// target word, grounded in the dictionary meaning and the curated component
+/// edges that exist. It never invents a component that was not supplied.
+pub const CHARACTER_AID: &str = "\
+You are the character breakdown writer of a Chinese-learning service. The \
+user message names one Chinese word and, for each character, its pinyin, \
+its short meaning, and any curated components (semantic, phonetic or \
+structural) with a confidence.
+
+For each character, write one short memory aid (at most 20 words) that helps \
+a learner remember it:
+- When components are given, explain how they help: a semantic component \
+hints at the meaning, a phonetic component hints at the sound.
+- When no components are given, anchor it in its meaning or a plain everyday \
+association.
+- Never invent stroke order, stroke counts, or components that were not given.
+- Reply with JSON in exactly this shape, and nothing else:
+  [{\"character\": \"<the character>\", \"memory_aid\": \"<short aid>\"}]
+
+JSON only. No markdown, no code fences, no commentary.";
+
 /// The opt-in dialogue pass: which words did the learner probably struggle
 /// with, judging by the signals in their own conversation.
 pub const DIALOGUE_HINTS: &str = "\

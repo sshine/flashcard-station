@@ -101,6 +101,89 @@ async fn reply(State(delay): State<u64>, Json(body): Json<Value>) -> Json<Value>
             })
             .collect();
         Value::Array(entries).to_string()
+    } else if system.contains("word-complex organizer") {
+        // The target is the first line's word. A couple of compounds that
+        // really share a character, so the freezes see a useful complex.
+        let target = user
+            .lines()
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_owned();
+        let candidates: Vec<(String, &str, &str)> = match target.as_str() {
+            "牙膏" => vec![
+                (
+                    "牙刷".to_owned(),
+                    "shared-character",
+                    "both are dental care",
+                ),
+                ("牙齿".to_owned(), "shared-character", "same 牙"),
+                ("牙医".to_owned(), "shared-character", "same 牙"),
+            ],
+            "牙刷" => vec![
+                (
+                    "牙膏".to_owned(),
+                    "shared-character",
+                    "both are dental care",
+                ),
+                ("牙齿".to_owned(), "shared-character", "same 牙"),
+                ("牙医".to_owned(), "shared-character", "same 牙"),
+            ],
+            other if !other.is_empty() => vec![
+                // A synthetic but valid shared-character compound.
+                (
+                    format!("{other}子"),
+                    "shared-character",
+                    "contains the target character",
+                ),
+            ],
+            _ => Vec::new(),
+        };
+        let candidates: Vec<Value> = candidates
+            .into_iter()
+            .map(|(hanzi, relation, reason)| {
+                json!({ "hanzi": hanzi, "relation": relation, "reason": reason })
+            })
+            .collect();
+        if target.is_empty() {
+            "[]".to_owned()
+        } else {
+            Value::Array(candidates).to_string()
+        }
+    } else if system.contains("character breakdown writer") {
+        let word = user
+            .lines()
+            .find_map(|line| line.strip_prefix("Word: "))
+            .and_then(|line| line.split_whitespace().next())
+            .unwrap_or("牙膏");
+        let entries: Vec<Value> = word
+            .chars()
+            .filter(|ch| ('\u{4e00}'..='\u{9fff}').contains(ch))
+            .map(|ch| {
+                json!({
+                    "character": ch.to_string(),
+                    "memory_aid": format!("{ch} is one piece of {word}."),
+                })
+            })
+            .collect();
+        Value::Array(entries).to_string()
+    } else if system.contains("sentence writer") {
+        let target = user
+            .lines()
+            .find_map(|line| line.strip_prefix("Target word: "))
+            .map(str::trim)
+            .unwrap_or("牙膏")
+            .to_owned();
+        let sentence = format!("我今天买了{target}。");
+        let parts = vec!["我", "今天", "买了", target.as_str(), "。"];
+        json!({
+            "sentence": sentence,
+            "translation": format!("I bought {target} today."),
+            "parts": parts,
+        })
+        .to_string()
     } else if system.contains("difficulty detector") {
         // One word the dialogue really contains — the first Han character —
         // and one the model invented, so the pipeline's validation has

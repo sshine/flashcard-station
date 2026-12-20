@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.hanzi\n           FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           JOIN words w ON w.id = pw.word_id\n           JOIN cards c ON c.user_id = p.owner_id AND c.word_id = w.id\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL\n             AND c.stability IS NOT NULL\n           ORDER BY c.stability DESC, w.hanzi ASC\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5c51f5baa4eb2a2ff7292828c18147a4f0c4ef6270cb94b2edd75fc7d3bd5481"
+}

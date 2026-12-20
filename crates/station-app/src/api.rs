@@ -383,3 +383,96 @@ pub struct HoldoutReport {
     pub enough: bool,
     pub note: String,
 }
+
+/// One word on the exercise generation screen: its entry, how hard it has
+/// been, and the latest ratings drawn as coloured squares.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ExerciseWord {
+    pub word_id: String,
+    pub hanzi: String,
+    pub pinyin: Option<String>,
+    pub gloss: Option<String>,
+    pub char_class: Option<String>,
+    pub hsk_level: Option<i16>,
+    pub stability: Option<f64>,
+    pub review_count: i64,
+    pub failure_rate: f64,
+    pub recent_ratings: Vec<i16>,
+}
+
+/// One manual generation run.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ExerciseSet {
+    pub id: String,
+    pub project_id: String,
+    pub status: String,
+    pub phase: String,
+    pub note: Option<String>,
+    pub error: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub finished_at: Option<String>,
+    pub word_count: i64,
+}
+
+/// One auxiliary word beside a target.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ComplexWord {
+    pub word_id: String,
+    pub hanzi: String,
+    pub pinyin: Option<String>,
+    pub gloss: Option<String>,
+    pub char_class: Option<String>,
+    pub hsk_level: Option<i16>,
+    pub relation: String,
+    pub reason: String,
+}
+
+/// One curated component edge of a character.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct CharacterComponent {
+    pub component: String,
+    pub kind: String,
+    pub confidence: f64,
+}
+
+/// One character of a target word, with its entry, memory aid and components.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ExerciseCharacter {
+    pub character: String,
+    pub pinyin: Option<String>,
+    pub gloss: Option<String>,
+    pub memory_aid: String,
+    pub components: Vec<CharacterComponent>,
+}
+
+/// One generated sentence and its shuffle tiles.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ExerciseSentence {
+    pub word_id: String,
+    pub sentence: String,
+    pub translation: String,
+    pub parts: Vec<String>,
+}
+
+/// One target word's whole exercise page.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ExerciseBundle {
+    pub word_id: String,
+    pub hanzi: String,
+    pub pinyin: Option<String>,
+    pub gloss: Option<String>,
+    pub char_class: Option<String>,
+    pub hsk_level: Option<i16>,
+    pub complex: Vec<ComplexWord>,
+    pub characters: Vec<ExerciseCharacter>,
+    pub sentence: Option<ExerciseSentence>,
+}
+
+/// A set and its exercise pages.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct ExerciseSetView {
+    #[serde(flatten)]
+    pub set: ExerciseSet,
+    pub exercises: Vec<ExerciseBundle>,
+}

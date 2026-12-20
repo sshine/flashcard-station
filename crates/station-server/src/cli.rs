@@ -173,6 +173,10 @@ pub struct ServeArgs {
     #[arg(long, env = "STATION_MAX_DUE_CARDS", default_value_t = 200)]
     pub max_due_cards: i64,
 
+    /// How many recent ratings the exercise word picker draws as squares.
+    #[arg(long, env = "STATION_EXERCISE_RATING_WINDOW", default_value_t = 5)]
+    pub exercise_rating_window: i64,
+
     /// How many sentences the agent-tutor page quotes.
     #[arg(long, env = "STATION_TUTOR_SENTENCES", default_value_t = 40)]
     pub tutor_sentences: i64,

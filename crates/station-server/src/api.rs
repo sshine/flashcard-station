@@ -45,6 +45,12 @@ pub fn router() -> Router<AppState> {
         )
         .route("/projects/{id}/dictionary", get(project_dictionary))
         .route("/projects/{id}/words/{word_id}/helpers", get(word_helpers))
+        .route("/projects/{id}/exercise-words", get(exercise_words))
+        .route(
+            "/projects/{id}/exercise-sets",
+            get(list_exercise_sets).post(create_exercise_set),
+        )
+        .route("/exercise-sets/{id}", get(get_exercise_set))
         .route("/stats", get(statistics))
         .route("/holdout", get(holdout))
         .route("/holdout/probes", get(probes).post(probe))
@@ -439,6 +445,81 @@ async fn word_helpers(
     Ok(Json(
         station_store::word_helpers(&state.pool, user.id, project_id, word_id).await?,
     ))
+}
+
+/// `GET /api/projects/{id}/exercise-words`: the project's reviewed words,
+/// hardest first, with the latest ratings the picker draws as squares.
+async fn exercise_words(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Vec<station_store::ExerciseWord>>, ApiError> {
+    Ok(Json(
+        station_store::exercise_words(
+            &state.pool,
+            user.id,
+            project_id,
+            state.config.exercise_rating_window,
+        )
+        .await?,
+    ))
+}
+
+/// `GET /api/projects/{id}/exercise-sets`: the project's sets, newest first.
+async fn list_exercise_sets(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<Vec<station_store::ExerciseSet>>, ApiError> {
+    Ok(Json(
+        station_store::exercise_sets(&state.pool, user.id, project_id).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateExerciseSet {
+    word_ids: Vec<Uuid>,
+}
+
+/// `POST /api/projects/{id}/exercise-sets`: queue a generation run for the
+/// chosen words. The worker does the gateway work; the screen follows the set.
+async fn create_exercise_set(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(project_id): Path<Uuid>,
+    Json(request): Json<CreateExerciseSet>,
+) -> Result<(axum::http::StatusCode, Json<station_store::ExerciseSet>), ApiError> {
+    let mut word_ids = Vec::new();
+    for id in request.word_ids {
+        if !word_ids.contains(&id) {
+            word_ids.push(id);
+        }
+    }
+    if word_ids.is_empty() {
+        return Err(ApiError::bad_request(
+            "pick at least one word to generate exercises for",
+        ));
+    }
+    if word_ids.len() > 20 {
+        return Err(ApiError::bad_request(
+            "an exercise set holds at most 20 words; make another set for the rest",
+        ));
+    }
+    let set =
+        station_store::enqueue_exercise_set(&state.pool, user.id, project_id, &word_ids).await?;
+    Ok((axum::http::StatusCode::CREATED, Json(set)))
+}
+
+/// `GET /api/exercise-sets/{id}`: one set with its exercise pages.
+async fn get_exercise_set(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<station_store::ExerciseSetView>, ApiError> {
+    station_store::exercise_set_view(&state.pool, user.id, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("no such exercise set"))
 }
 
 #[derive(Debug, Deserialize)]

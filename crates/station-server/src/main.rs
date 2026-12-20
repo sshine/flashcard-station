@@ -10,6 +10,7 @@ mod app;
 mod cli;
 mod device;
 mod error;
+mod exercises;
 mod frontpage;
 mod health;
 mod jobs;
@@ -145,6 +146,7 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
             max_new_cards: args.max_new_cards,
             max_due_cards: args.max_due_cards,
             srs_algorithm,
+            exercise_rating_window: args.exercise_rating_window,
             tutor_sentences: args.tutor_sentences,
             tutor_words: args.tutor_words,
             tutor_struggled_words: args.tutor_struggled_words,
@@ -155,7 +157,8 @@ async fn serve(args: &cli::ServeArgs) -> Result<(), error::StartupError> {
     };
 
     tokio::spawn(health::serve(args.health_bind, pool.clone()));
-    jobs::spawn(pool, state.llm.clone());
+    jobs::spawn(pool.clone(), state.llm.clone());
+    exercises::spawn(pool, state.llm.clone());
 
     let listener = tokio::net::TcpListener::bind(args.bind).await?;
     tracing::info!("serving on {} (public: {base_url})", args.bind);

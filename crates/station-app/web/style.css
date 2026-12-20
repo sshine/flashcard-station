@@ -892,3 +892,387 @@ button:disabled {
 .holdout tr.not-enough td {
   color: var(--muted);
 }
+
+/* --- exercises --------------------------------------------------------- */
+
+.exercise-word-picker,
+.exercise-sets,
+.complex-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.exercise-word-picker,
+.exercise-sets {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.exercise-word-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
+.exercise-word-choice label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex: 1 1 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.exercise-hanzi {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.exercise-pinyin,
+.complex-pinyin,
+.sentence-translation {
+  color: var(--muted);
+}
+
+.exercise-gloss,
+.complex-gloss,
+.exercise-failure {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.rating-squares {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.rating-square {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.rating-square.again {
+  background: var(--again);
+}
+
+.rating-square.hard {
+  background: var(--hard);
+}
+
+.rating-square.good {
+  background: var(--good);
+}
+
+.rating-square.easy {
+  background: var(--easy);
+}
+
+.exercise-set-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+}
+
+.exercise-set-when,
+.exercise-set-words,
+.exercise-set-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.exercise-set-status {
+  font-size: 0.8rem;
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--line);
+}
+
+.exercise-set-status.done {
+  color: var(--good);
+}
+
+.exercise-set-status.failed {
+  color: var(--again);
+}
+
+.exercise-set-note {
+  flex: 1 1 100%;
+}
+
+.exercise-card {
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  padding: 1rem;
+  margin: 1rem 0;
+  background: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .exercise-card {
+    background: #1f2937;
+  }
+
+  .sentence-tile.placed {
+    background: #374151;
+  }
+}
+
+.exercise-card h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.word-complex h4,
+.rebuild-exercise h4 {
+  margin: 0.9rem 0 0.35rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.complex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.complex-word {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.complex-hanzi {
+  font-weight: 600;
+}
+
+.complex-relation {
+  font-size: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  color: var(--muted);
+}
+
+.complex-reason {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.sentence-source .sentence-text {
+  font-size: 1.2rem;
+  margin: 0.3rem 0;
+}
+
+.sentence-translation {
+  margin: 0.2rem 0 0.5rem;
+  font-size: 0.9rem;
+}
+
+.sentence-built {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-height: 2.6rem;
+  padding: 0.4rem;
+  margin: 0.5rem 0;
+  border: 1px dashed var(--line);
+  border-radius: 0.5rem;
+}
+
+.sentence-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.5rem 0;
+}
+
+.sentence-tile {
+  padding: 0.4rem 0.7rem;
+  font-size: 1.05rem;
+}
+
+.sentence-tile.placed {
+  background: var(--line);
+  border-color: transparent;
+}
+
+.message {
+  min-height: 1.2rem;
+  font-size: 0.9rem;
+}
+
+.message.correct {
+  color: var(--good);
+}
+
+.message.wrong {
+  color: var(--hard);
+}
+
+/* --- editorial exercise styling --------------------------------------- */
+
+.word-complex h4,
+.rebuild-exercise h4,
+.char-breakdown h4 {
+  color: #b91c1c;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.exercise-card {
+  border-radius: 0.3rem;
+  border-color: #d1d5db;
+  padding: 1.1rem;
+}
+
+.exercise-card h3 .exercise-hanzi {
+  font-size: 1.7rem;
+  letter-spacing: 0.02em;
+}
+
+.complex-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1rem;
+}
+
+.complex-word {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding-top: 0.35rem;
+  border-top: 2px solid var(--ink);
+  min-width: 0;
+}
+
+.complex-hanzi {
+  font-size: 1.55rem;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+}
+
+.shared-char {
+  color: #b91c1c;
+}
+
+.complex-pinyin {
+  font-size: 0.85rem;
+}
+
+.complex-gloss {
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.complex-relation {
+  margin-top: 0.25rem;
+}
+
+.complex-reason {
+  flex: 0 0 auto;
+  width: 100%;
+  font-size: 0.78rem;
+}
+
+.char-breakdown {
+  margin-top: 0.4rem;
+}
+
+.character-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+}
+
+.character-card {
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  padding: 0.7rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.character-big {
+  font-size: 2.3rem;
+  line-height: 1.1;
+  align-self: center;
+  margin-bottom: 0.15rem;
+}
+
+.character-pinyin {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.character-gloss {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.component-chips {
+  list-style: none;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.component-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  border: 1px solid #b91c1c;
+  border-radius: 0.2rem;
+  padding: 0.05rem 0.3rem;
+  font-size: 0.75rem;
+}
+
+.component-hanzi {
+  color: #b91c1c;
+  font-size: 0.95rem;
+}
+
+.component-kind {
+  color: var(--muted);
+}
+
+.memory-aid {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.sentence-text {
+  font-size: 1.45rem;
+  letter-spacing: 0.02em;
+}

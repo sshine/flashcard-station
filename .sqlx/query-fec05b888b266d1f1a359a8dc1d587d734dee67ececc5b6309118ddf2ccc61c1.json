@@ -1,0 +1,123 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH recent AS (\n               SELECT r.word_id, r.rating, r.reviewed_at, r.id,\n                      row_number() OVER (\n                          PARTITION BY r.word_id\n                          ORDER BY r.reviewed_at DESC, r.id DESC\n                      ) AS rn\n               FROM reviews r\n               WHERE r.owner_id = $2 AND r.project_id = $1 AND NOT r.is_probe\n           ),\n           stats AS (\n               SELECT word_id,\n                      COUNT(*)::bigint AS review_count,\n                      AVG(CASE WHEN rating <= 2 THEN 1.0 ELSE 0.0 END)::float8 AS failure_rate\n               FROM recent\n               GROUP BY word_id\n           ),\n           windowed AS (\n               SELECT word_id,\n                      array_agg(rating ORDER BY reviewed_at DESC, id DESC)\n                          FILTER (WHERE rn <= $3) AS ratings\n               FROM recent\n               GROUP BY word_id\n           )\n           SELECT w.id AS \"word_id!\", w.hanzi, w.pinyin, w.gloss, w.char_class, w.hsk_level,\n                  c.stability,\n                  s.review_count AS \"review_count!\",\n                  s.failure_rate AS \"failure_rate!\",\n                  COALESCE(rw.ratings, ARRAY[]::smallint[]) AS \"recent_ratings!\"\n           FROM project_words pw\n           JOIN projects p ON p.id = pw.project_id\n           JOIN words w ON w.id = pw.word_id\n           JOIN stats s ON s.word_id = w.id\n           LEFT JOIN windowed rw ON rw.word_id = w.id\n           LEFT JOIN cards c ON c.user_id = p.owner_id AND c.word_id = w.id\n           WHERE pw.project_id = $1 AND p.owner_id = $2 AND pw.retired_at IS NULL\n           ORDER BY s.failure_rate DESC, c.stability ASC NULLS LAST, w.hanzi ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "word_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hanzi",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hanzi"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "char_class",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "char_class"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "hsk_level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "words",
+            "name": "hsk_level"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "stability",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "cards",
+            "name": "stability"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "review_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "failure_rate!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "recent_ratings!",
+        "type_info": "Int2Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fec05b888b266d1f1a359a8dc1d587d734dee67ececc5b6309118ddf2ccc61c1"
+}

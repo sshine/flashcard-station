@@ -80,6 +80,9 @@ training:
   # it draws.
   maxNewCards: 10
   maxDueCards: 200
+  # How many recent ratings the exercise word picker draws as coloured
+  # squares per word.
+  exerciseRatingWindow: 5
 
 # How much of the project the agent-tutor page quotes, and how many words its
 # "Words to emphasise" section draws from how many days of review history.

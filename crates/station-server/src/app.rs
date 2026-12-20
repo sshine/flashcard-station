@@ -1844,6 +1844,7 @@ mod tests {
                 max_new_cards: 1,
                 max_due_cards: 1,
                 srs_algorithm: station_srs_components::Algorithm::Frequency,
+                exercise_rating_window: 5,
                 tutor_sentences: 1,
                 tutor_words: 1,
                 tutor_struggled_words: 12,

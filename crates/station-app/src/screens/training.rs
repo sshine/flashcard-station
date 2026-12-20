@@ -147,6 +147,7 @@ pub fn Training(
     // render; one clone here, one clone per render, and both closures stay
     // callable.
     let project_name = project.name.clone();
+    let project_for_exercises = project.clone();
 
     // One closure per button, fresh each render: signals are Copy, and the
     // one owned value — the project id — is shared behind an Rc so the
@@ -226,6 +227,7 @@ pub fn Training(
     let settings_now = move || settings.get();
 
     move || {
+        let project_for_exercises = project_for_exercises.clone();
         if !error.get().is_empty() {
             return view! {
                 <div class="screen">
@@ -329,6 +331,14 @@ pub fn Training(
                                         }
                                     })
                                 }}
+                                <button
+                                    on:click=move |_| {
+                                        set_screen
+                                            .set(Screen::Exercises(Some(project_for_exercises.clone())))
+                                    }
+                                >
+                                    "Exercises"
+                                </button>
                                 <button on:click=move |_| set_screen.set(Screen::Paste)>
                                     "Paste something new"
                                 </button>

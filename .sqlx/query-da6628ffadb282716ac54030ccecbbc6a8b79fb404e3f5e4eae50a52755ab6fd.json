@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT position, character, pinyin, gloss, memory_aid\n               FROM exercise_characters\n               WHERE set_id = $1 AND word_id = $2\n               ORDER BY position ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "exercise_characters",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "character",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exercise_characters",
+            "name": "character"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pinyin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exercise_characters",
+            "name": "pinyin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gloss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exercise_characters",
+            "name": "gloss"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "memory_aid",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "exercise_characters",
+            "name": "memory_aid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "da6628ffadb282716ac54030ccecbbc6a8b79fb404e3f5e4eae50a52755ab6fd"
+}
