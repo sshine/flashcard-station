@@ -2,42 +2,10 @@
 // deployment. The project is throwaway — created for the test and deleted
 // after it — so the operator's own projects are never touched.
 import { test, expect } from "@playwright/test";
-import { createHmac, randomBytes } from "node:crypto";
+import { BASE, createProject, sessionCookie } from "./session";
 
-const BASE = process.env.LIVE_BASE_URL ?? "https://chinese.shine.town";
 const TEXT =
   "我正在尝试各种方法，将对话以及我想要阅读但目前难度过高的文本转化为学习卡片。";
-
-function sessionCookie() {
-  const key = Buffer.from(process.env.LIVE_SESSION_KEY_B64 ?? "", "base64");
-  if (key.length !== 32) {
-    throw new Error("LIVE_SESSION_KEY_B64 must decode to the 32-byte session key");
-  }
-  const expiry = Math.floor(Date.now() / 1000) + 60 * 60;
-  const id = randomBytes(16).toString("base64url");
-  // The live probe is its own account, not the operator's: the cookie names
-  // a subject the deployment has not seen, and the first request provisions
-  // an empty workspace for it. The project it creates is deleted afterwards.
-  const subject = process.env.LIVE_SUBJECT ?? "live-probe";
-  const body = `${expiry}:${id}:${subject}`;
-  const signature = createHmac("sha256", key).update(body).digest("hex");
-  return {
-    name: "station_session",
-    value: `${body}.${signature}`,
-    url: BASE,
-    httpOnly: true,
-    sameSite: "Lax" as const,
-  };
-}
-
-async function createProject(context: import("@playwright/test").BrowserContext) {
-  const name = `Live probe ${Date.now()}`;
-  const response = await context.request.post(`${BASE}/api/projects`, {
-    data: { name },
-  });
-  expect(response.status()).toBe(201);
-  return (await response.json()) as { id: string; name: string };
-}
 
 test("a paste job survives leaving the screen and finishes", async ({ context, page }) => {
   await context.addCookies([sessionCookie()]);

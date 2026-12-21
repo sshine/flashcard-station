@@ -96,7 +96,7 @@ pub async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
         .map_err(js_error)?;
     let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
     if !response.ok() {
-        return Err(status_message(&response));
+        return Err(status_message(&response).await);
     }
     let text = JsFuture::from(response.text().map_err(js_error)?)
         .await
@@ -122,7 +122,7 @@ pub async fn post<T: DeserializeOwned>(path: &str, body: &str) -> Result<T, Stri
         .map_err(js_error)?;
     let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
     if !response.ok() {
-        return Err(status_message(&response));
+        return Err(status_message(&response).await);
     }
     let text = JsFuture::from(response.text().map_err(js_error)?)
         .await
@@ -148,7 +148,7 @@ pub async fn patch<T: DeserializeOwned>(path: &str, body: &str) -> Result<T, Str
         .map_err(js_error)?;
     let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
     if !response.ok() {
-        return Err(status_message(&response));
+        return Err(status_message(&response).await);
     }
     let text = JsFuture::from(response.text().map_err(js_error)?)
         .await
@@ -169,7 +169,7 @@ pub async fn delete(path: &str) -> Result<(), String> {
         .map_err(js_error)?;
     let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
     if !response.ok() {
-        return Err(status_message(&response));
+        return Err(status_message(&response).await);
     }
     Ok(())
 }
@@ -185,7 +185,7 @@ pub async fn post_empty(path: &str) -> Result<(), String> {
         .map_err(js_error)?;
     let response: web_sys::Response = response.dyn_into().map_err(js_error)?;
     if !response.ok() {
-        return Err(status_message(&response));
+        return Err(status_message(&response).await);
     }
     Ok(())
 }
@@ -209,11 +209,36 @@ fn window() -> Result<web_sys::Window, String> {
 
 /// What a failed request says. The 401 is the session guard: the fetch
 /// followed the login redirect, which no JSON call should have to parse.
-fn status_message(response: &web_sys::Response) -> String {
-    if response.status() == 401 {
-        "the session has expired; reload to log in again".to_owned()
-    } else {
-        format!("the server answered {}", response.status())
+/// Every other failure reads the server's `{ "error": "..." }` body so the
+/// person sees what the server refused, not just its status code.
+async fn status_message(response: &web_sys::Response) -> String {
+    let status = response.status();
+    if status == 401 {
+        return "the session has expired; reload to log in again".to_owned();
+    }
+    let detail = response.text().ok().map(|future| async move {
+        JsFuture::from(future)
+            .await
+            .ok()?
+            .as_string()
+            .filter(|body| !body.trim().is_empty())
+    });
+    let detail = match detail {
+        Some(future) => future.await,
+        None => None,
+    }
+    .map(|body| {
+        let body = body.trim();
+        serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .and_then(|value| value.get("error")?.as_str().map(str::to_owned))
+            .unwrap_or_else(|| body.chars().take(500).collect())
+    });
+    match detail {
+        Some(detail) if !detail.is_empty() => {
+            format!("the server answered {status}: {detail}")
+        }
+        _ => format!("the server answered {status}"),
     }
 }
 

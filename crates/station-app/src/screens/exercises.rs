@@ -198,6 +198,7 @@ fn set_status_label(status: &str, phase: &str) -> String {
 pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> impl IntoView {
     let (words, set_words) = signal(Option::<Vec<ExerciseWord>>::None);
     let (selected, set_selected) = signal(HashSet::<String>::new());
+    let (tiers, set_tiers) = signal(HashSet::<i16>::new());
     let (submitting, set_submitting) = signal(false);
     let (error, set_error) = signal(String::new());
     let project_id = project.id.clone();
@@ -213,7 +214,15 @@ pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> i
     let submit = {
         let project_id = project.id.clone();
         move |_| {
-            let ids: Vec<String> = selected.get_untracked().into_iter().collect::<Vec<_>>();
+            let chosen = selected.get_untracked();
+            // Keep the picker's hardest-first order rather than the hash set's.
+            let ids: Vec<String> = words
+                .get_untracked()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|word| word.word_id)
+                .filter(|id| chosen.contains(id))
+                .collect();
             if ids.is_empty() || submitting.get_untracked() {
                 return;
             }
@@ -240,12 +249,14 @@ pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> i
         let submit_button = submit_for_button.clone();
         let for_back = for_back.clone();
         view! {
-            <div class="screen">
+            <div class="screen exercise-picker-screen">
                 <Header title="Exercises" set_screen />
                 <h2>{format!("Generate exercises — {name}")}</h2>
                 <p class="hint">
                     "Words with at least one rating, hardest first. Squares are your latest \
-                     ratings, newest first: red Again, amber Hard, green Good, blue Easy."
+                     ratings, newest first: red Again, amber Hard, green Good, blue Easy. \
+                     The checkboxes above the list pick every word with that rating among \
+                     those latest squares."
                 </p>
                 <p class="error">{move || error.get()}</p>
                 {move || match words.get() {
@@ -263,7 +274,83 @@ pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> i
                         let selected_now = selected.get();
                         let submit_button = submit_button.clone();
                         let for_back = for_back.clone();
+                        let tier_picker = [1i16, 2, 3, 4]
+                            .into_iter()
+                            .map(|rating| {
+                                let ids = tier_word_ids(&list, rating);
+                                let ids_for_partial = ids.clone();
+                                let disabled = ids.is_empty();
+                                let class = rating_class(rating);
+                                let label = tier_label(rating);
+                                let rating_for_change = rating;
+                                view! {
+                                    <label class="tier-choice">
+                                        <input
+                                            type="checkbox"
+                                            disabled=disabled
+                                            prop:checked=move || {
+                                                tiers.get().contains(&rating_for_change)
+                                            }
+                                            prop:indeterminate=move || {
+                                                let current = selected.get();
+                                                ids_for_partial.iter().any(|id| current.contains(id))
+                                                    && !ids_for_partial
+                                                        .iter()
+                                                        .all(|id| current.contains(id))
+                                            }
+                                            on:change=move |ev| {
+                                                let turn_on = event_target_checked(&ev);
+                                                let words_now =
+                                                    words.get_untracked().unwrap_or_default();
+                                                let tier = tier_word_ids(&words_now, rating_for_change);
+                                                if turn_on {
+                                                    set_tiers
+                                                        .update(|active| {
+                                                            active.insert(rating_for_change);
+                                                        });
+                                                    set_selected.update(|set| set.extend(tier));
+                                                } else {
+                                                    // Additive tiers: removing one rating
+                                                    // unselects only words no other checked
+                                                    // tier still claims.
+                                                    let kept: HashSet<String> = tiers
+                                                        .get_untracked()
+                                                        .into_iter()
+                                                        .filter(|other| *other != rating_for_change)
+                                                        .flat_map(|other| {
+                                                            tier_word_ids(&words_now, other)
+                                                        })
+                                                        .collect();
+                                                    set_tiers
+                                                        .update(|active| {
+                                                            active.remove(&rating_for_change);
+                                                        });
+                                                    set_selected
+                                                        .update(|set| {
+                                                            for id in &tier {
+                                                                if !kept.contains(id) {
+                                                                    set.remove(id);
+                                                                }
+                                                            }
+                                                        });
+                                                }
+                                            }
+                                        />
+                                        <span class=format!("rating-square {class}") aria-hidden="true"></span>
+                                        <span>{label}</span>
+                                    </label>
+                                }
+                            })
+                            .collect::<Vec<_>>();
                         view! {
+                            <div
+                                class="exercise-tier-picker"
+                                role="group"
+                                aria-label="Select all words by recent rating"
+                            >
+                                <span class="tier-picker-label">"Select all:"</span>
+                                {tier_picker}
+                            </div>
                             <ul class="exercise-word-picker">
                                 {list
                                     .into_iter()
@@ -363,6 +450,24 @@ fn rating_label(rating: i16) -> &'static str {
         3 => "Good",
         _ => "Easy",
     }
+}
+
+fn tier_label(rating: i16) -> &'static str {
+    match rating {
+        1 => "Failed",
+        2 => "Hard",
+        3 => "Okay",
+        _ => "Easy",
+    }
+}
+
+/// The project words whose recent rating squares include this rating.
+fn tier_word_ids(words: &[ExerciseWord], rating: i16) -> HashSet<String> {
+    words
+        .iter()
+        .filter(|word| word.recent_ratings.contains(&rating))
+        .map(|word| word.word_id.clone())
+        .collect()
 }
 
 fn rating_squares(ratings: &[i16]) -> Vec<leptos::prelude::AnyView> {

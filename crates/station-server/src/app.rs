@@ -1816,6 +1816,67 @@ mod tests {
         assert_eq!(refused.status(), StatusCode::NOT_FOUND);
     }
 
+    /// The picker's mass selectors choose whole rating tiers, which can hold
+    /// more than twenty words. Queueing such a set must be accepted: the old
+    /// fixed cap made the generate button answer 400 with no explanation.
+    #[tokio::test]
+    async fn an_exercise_set_may_hold_more_than_twenty_words() {
+        let Some(pool) = crate::testdb::pool().await else {
+            crate::testdb::skipped("an exercise set with more than twenty words");
+            return;
+        };
+        let subject = crate::testdb::unique("many-exercise-words");
+        let state = test_state(&pool, test_static_root(), 1);
+        let key = state.config.session_key;
+        let app = router(state);
+        let session = cookie(&key, &subject);
+
+        let listed = app
+            .clone()
+            .oneshot(get_request("/api/projects", Some(&session)))
+            .await
+            .expect("list the projects");
+        let projects = json(listed).await;
+        let project_id = projects[0]["id"].as_str().expect("a project id").to_owned();
+        let project_uuid: uuid::Uuid = project_id.parse().expect("the project id is a uuid");
+        let user = station_store::resolve_user(&pool, &subject)
+            .await
+            .expect("the owner's account");
+
+        let hanzi: Vec<String> = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子丑寅"
+            .chars()
+            .map(|character| character.to_string())
+            .collect();
+        let text = hanzi.join("");
+        let sliced = station_store::SlicedDump {
+            sentences: vec![station_store::SlicedSentence {
+                text: text.clone(),
+                words: hanzi.clone(),
+            }],
+        };
+        station_store::index_dump(&pool, user.id, project_uuid, &text, &sliced, false)
+            .await
+            .expect("index twenty-one words");
+        let words = station_store::words_of_project(&pool, user.id, project_uuid)
+            .await
+            .expect("the project's dictionary");
+        assert!(words.len() > 20, "the fixture holds more than twenty words");
+        let count = words.len();
+        let ids: Vec<uuid::Uuid> = words.into_iter().map(|word| word.word_id).collect();
+
+        let response = app
+            .oneshot(post_json(
+                &format!("/api/projects/{project_id}/exercise-sets"),
+                Some(&session),
+                &serde_json::json!({ "word_ids": ids }),
+            ))
+            .await
+            .expect("queue the exercise set");
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let set = json(response).await;
+        assert_eq!(set["word_count"], count);
+    }
+
     /// The state every test serves from: a real pool, a model that is never
     /// asked anything, and a provider URL that is never reached unless the
     /// test Is the login round trip.

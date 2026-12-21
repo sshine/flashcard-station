@@ -489,8 +489,18 @@ async fn create_exercise_set(
     Path(project_id): Path<Uuid>,
     Json(request): Json<CreateExerciseSet>,
 ) -> Result<(axum::http::StatusCode, Json<station_store::ExerciseSet>), ApiError> {
+    let word_ids = exercise_word_ids(request.word_ids)?;
+    let set =
+        station_store::enqueue_exercise_set(&state.pool, user.id, project_id, &word_ids).await?;
+    Ok((axum::http::StatusCode::CREATED, Json(set)))
+}
+
+/// Deduplicates the picker's word ids and refuses an empty selection. There
+/// is no upper bound: the screen deliberately selects whole rating tiers, and
+/// a project's reviewed vocabulary can be larger than any fixed batch.
+fn exercise_word_ids(raw: Vec<Uuid>) -> Result<Vec<Uuid>, ApiError> {
     let mut word_ids = Vec::new();
-    for id in request.word_ids {
+    for id in raw {
         if !word_ids.contains(&id) {
             word_ids.push(id);
         }
@@ -500,14 +510,32 @@ async fn create_exercise_set(
             "pick at least one word to generate exercises for",
         ));
     }
-    if word_ids.len() > 20 {
-        return Err(ApiError::bad_request(
-            "an exercise set holds at most 20 words; make another set for the rest",
-        ));
+    Ok(word_ids)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn an_exercise_set_accepts_more_than_twenty_words() {
+        let ids: Vec<Uuid> = (0..25).map(|_| Uuid::new_v4()).collect();
+        let accepted = exercise_word_ids(ids.clone()).expect("twenty-five words are accepted");
+        assert_eq!(accepted, ids);
+
+        let duplicate = exercise_word_ids(vec![ids[0], ids[0], ids[1]])
+            .expect("duplicates collapse rather than fail");
+        assert_eq!(duplicate, vec![ids[0], ids[1]]);
+
+        let error = exercise_word_ids(Vec::new()).expect_err("an empty set is refused");
+        assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(
+            error.message,
+            "pick at least one word to generate exercises for"
+        );
     }
-    let set =
-        station_store::enqueue_exercise_set(&state.pool, user.id, project_id, &word_ids).await?;
-    Ok((axum::http::StatusCode::CREATED, Json(set)))
 }
 
 /// `GET /api/exercise-sets/{id}`: one set with its exercise pages.

@@ -911,11 +911,60 @@ button:disabled {
   margin: 0.75rem 0;
 }
 
+.exercise-tier-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+}
+
+.tier-picker-label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.tier-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.tier-choice input {
+  margin: 0;
+}
+
+.tier-choice:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Phone width keeps the single readable column; a desktop picker spreads the
+   words across columns and lets the screen use the width it has. */
+@media (min-width: 50rem) {
+  .screen.exercise-picker-screen {
+    max-width: 70rem;
+  }
+
+  .exercise-picker-screen .exercise-word-picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+}
+
 .exercise-word-choice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
   padding: 0.6rem;
   border: 1px solid var(--line);
   border-radius: 0.6rem;

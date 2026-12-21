@@ -121,6 +121,75 @@ test("hard words order by failure, show rating squares, and build a set", async 
     fullPage: true,
   });
 
+  // Phone stays one word per line; the desktop picker uses more than one column.
+  const picks = () =>
+    page.locator(".exercise-word-choice").evaluateAll((nodes) =>
+      nodes.slice(0, 2).map((node) => {
+        const box = node.getBoundingClientRect();
+        return { x: box.x, y: box.y };
+      }),
+    );
+  const phoneBoxes = await picks();
+  expect(phoneBoxes[1].y).toBeGreaterThan(phoneBoxes[0].y + 10);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const desktopBoxes = await picks();
+  expect(desktopBoxes[1].x).toBeGreaterThan(desktopBoxes[0].x);
+  expect(Math.abs(desktopBoxes[1].y - desktopBoxes[0].y)).toBeLessThan(20);
+  await page.screenshot({
+    path: `${OUT}/exercises-picker-desktop.png`,
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // The top checkboxes select every word with that rating among the recent
+  // squares. Toothpaste has both Again and Hard; deselecting Again must keep
+  // it while Hard is still selected.
+  const failed = page.getByRole("checkbox", { name: "Failed" });
+  const hard = page.getByRole("checkbox", { name: "Hard" });
+  const okay = page.getByRole("checkbox", { name: "Okay" });
+  const easy = page.getByRole("checkbox", { name: "Easy" });
+  const toothpasteBox = page.locator(".exercise-word-choice").nth(0).locator("input");
+  const toothbrushBox = page.locator(".exercise-word-choice").nth(1).locator("input");
+  await expect(easy).toBeDisabled();
+  await failed.check();
+  await expect(toothpasteBox).toBeChecked();
+  await expect(toothbrushBox).not.toBeChecked();
+  await expect(
+    page.getByRole("button", { name: /Generate exercises \(1 words?\)/ }),
+  ).toBeEnabled();
+  await hard.check();
+  await failed.uncheck();
+  await expect(toothpasteBox).toBeChecked();
+  await expect(hard).toBeChecked();
+  await hard.uncheck();
+  await expect(toothpasteBox).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Generate exercises" })).toBeDisabled();
+  await okay.check();
+  await expect(toothbrushBox).toBeChecked();
+  await expect(toothpasteBox).not.toBeChecked();
+  await failed.check();
+  await expect(toothpasteBox).toBeChecked();
+  await expect(toothbrushBox).toBeChecked();
+
+  // A refused request shows the server's own explanation, not just its status.
+  const setPattern = "**/api/projects/*/exercise-sets";
+  await page.route(setPattern, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({ error: "the test refused this exercise set" }),
+    });
+  });
+  await page.getByRole("button", { name: /Generate exercises/ }).click();
+  await expect(page.locator(".error")).toContainText(
+    "the server answered 400: the test refused this exercise set",
+  );
+  await page.unroute(setPattern);
+
   // Select both and generate; the screen follows the set until it is ready.
   for (const choice of await page.locator(".exercise-word-choice input").all()) {
     await choice.check();
