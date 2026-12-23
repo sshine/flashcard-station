@@ -86,7 +86,7 @@ async fn reply(State(delay): State<u64>, Json(body): Json<Value>) -> Json<Value>
             "sentences": [{ "text": user, "words": words }],
         })
         .to_string()
-    } else if system.contains("dictionary") {
+    } else if system.contains("You are the dictionary") {
         let entries: Vec<Value> = user
             .lines()
             .filter(|line| !line.trim().is_empty())
@@ -177,11 +177,29 @@ async fn reply(State(delay): State<u64>, Json(body): Json<Value>) -> Json<Value>
             .unwrap_or("牙膏")
             .to_owned();
         let sentence = format!("我今天买了{target}。");
-        let parts = vec!["我", "今天", "买了", target.as_str(), "。"];
+        let target_pinyin = match target.as_str() {
+            "牙膏" => "yágāo",
+            "牙刷" => "yáshuā",
+            _ => "mó",
+        };
+        // Three deterministic granularities: phrases, compound groups, and
+        // single words. Punctuation is never in any of them; the screen keeps
+        // the trailing 。 fixed.
+        let words = vec![
+            json!({ "hanzi": "我", "pinyin": "wǒ" }),
+            json!({ "hanzi": "今天", "pinyin": "jīntiān" }),
+            json!({ "hanzi": "买", "pinyin": "mǎi" }),
+            json!({ "hanzi": "了", "pinyin": "le" }),
+            json!({ "hanzi": target, "pinyin": target_pinyin }),
+        ];
+        let coarse = vec!["我", "今天买了", target.as_str()];
+        let medium = vec!["我", "今天", "买了", target.as_str()];
         json!({
             "sentence": sentence,
             "translation": format!("I bought {target} today."),
-            "parts": parts,
+            "words": words,
+            "coarse": coarse,
+            "medium": medium,
         })
         .to_string()
     } else if system.contains("difficulty detector") {

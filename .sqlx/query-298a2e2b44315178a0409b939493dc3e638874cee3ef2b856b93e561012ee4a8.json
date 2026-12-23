@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT word_id, sentence, translation, parts\n               FROM exercise_sentences WHERE set_id = $1 AND word_id = $2",
+  "query": "SELECT word_id, sentence, translation, parts, layout\n               FROM exercise_sentences WHERE set_id = $1 AND word_id = $2",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "parts"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "layout",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "exercise_sentences",
+            "name": "layout"
+          }
+        }
       }
     ],
     "parameters": {
@@ -58,8 +69,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "c1be5d4992dc604d2760f7b7344239d9f9102883d2c4f7dc95302d54335b4a2a"
+  "hash": "298a2e2b44315178a0409b939493dc3e638874cee3ef2b856b93e561012ee4a8"
 }

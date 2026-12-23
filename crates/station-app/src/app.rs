@@ -322,7 +322,7 @@ pub fn App() -> impl IntoView {
             }
             .into_any(),
             Screen::ExerciseSet(set_id) => view! {
-                <screens::exercises::ExerciseSetPage set_id set_screen />
+                <screens::exercises::ExerciseSetPage set_id set_screen settings set_settings />
             }
             .into_any(),
             Screen::Stats => view! {

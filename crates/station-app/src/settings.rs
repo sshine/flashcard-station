@@ -22,6 +22,47 @@ pub struct Settings {
     /// choice to the server, where the slicing prompt enforces it.
     #[serde(default)]
     pub conversion: Conversion,
+    /// The default granularity for the rebuild-the-sentence exercise's tiles.
+    #[serde(default)]
+    pub sentence_granularity: SentenceGranularity,
+}
+
+/// How finely a rebuild-the-sentence exercise splits a sentence into movable
+/// tiles. Punctuation is always fixed in place regardless of this choice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SentenceGranularity {
+    /// Phrase chunks: the coarse default.
+    #[default]
+    Coarse,
+    /// Grouped word compounds and short phrases.
+    Medium,
+    /// One word per tile.
+    Fine,
+}
+
+impl SentenceGranularity {
+    pub const ALL: [SentenceGranularity; 3] = [
+        SentenceGranularity::Coarse,
+        SentenceGranularity::Medium,
+        SentenceGranularity::Fine,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SentenceGranularity::Coarse => "Phrases",
+            SentenceGranularity::Medium => "Compounds",
+            SentenceGranularity::Fine => "Words",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            SentenceGranularity::Coarse => "Phrase chunks",
+            SentenceGranularity::Medium => "Grouped compounds",
+            SentenceGranularity::Fine => "One word per tile",
+        }
+    }
 }
 
 /// Which script the model should convert a paste into.
@@ -76,6 +117,7 @@ impl Default for Settings {
             show_hints: false,
             helper_choices: std::collections::BTreeMap::new(),
             conversion: Conversion::Any,
+            sentence_granularity: SentenceGranularity::Coarse,
         }
     }
 }

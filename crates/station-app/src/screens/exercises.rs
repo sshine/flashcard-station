@@ -11,13 +11,14 @@ use leptos::prelude::*;
 
 use crate::api::{
     self, ComplexWord, ExerciseBundle, ExerciseCharacter, ExerciseSentence, ExerciseSet,
-    ExerciseSetView, ExerciseWord, Project,
+    ExerciseSetView, ExerciseWord, Project, SentenceLevel, SentenceLevels,
 };
 use crate::app::Screen;
 use crate::progress::{
     ProgressStep, ProgressTimeline, fmt_ms, parse_ms, parse_timestamp, use_now_ms,
 };
 use crate::screens::Header;
+use crate::settings::{SentenceGranularity, Settings};
 use crate::timer::sleep_ms;
 
 thread_local! {
@@ -553,7 +554,12 @@ fn rating_squares(ratings: &[i16]) -> Vec<leptos::prelude::AnyView> {
 /// a freshly queued set is seeded from the POST response so its timeline
 /// appears before the first fetch answers.
 #[component]
-pub fn ExerciseSetPage(set_id: String, set_screen: WriteSignal<Screen>) -> impl IntoView {
+pub fn ExerciseSetPage(
+    set_id: String,
+    set_screen: WriteSignal<Screen>,
+    settings: ReadSignal<Settings>,
+    set_settings: WriteSignal<Settings>,
+) -> impl IntoView {
     let seed = take_exercise_seed(&set_id);
     let (current_set, set_current_set) = signal(seed);
     let (exercises, set_exercises) = signal(Vec::<ExerciseBundle>::new());
@@ -669,7 +675,7 @@ pub fn ExerciseSetPage(set_id: String, set_screen: WriteSignal<Screen>) -> impl 
                 {exercises
                     .get()
                     .into_iter()
-                    .map(|bundle| view! { <ExerciseCard bundle=bundle /> })
+                    .map(|bundle| view! { <ExerciseCard bundle=bundle settings set_settings /> })
                     .collect::<Vec<_>>()}
                 <div class="row">
                     {move || {
@@ -760,7 +766,11 @@ fn exercise_timeline(set: &ExerciseSet, now_ms: f64) -> (Vec<ProgressStep>, Opti
 }
 
 #[component]
-fn ExerciseCard(bundle: ExerciseBundle) -> impl IntoView {
+fn ExerciseCard(
+    bundle: ExerciseBundle,
+    settings: ReadSignal<Settings>,
+    set_settings: WriteSignal<Settings>,
+) -> impl IntoView {
     let hanzi = bundle.hanzi.clone();
     let pinyin = bundle.pinyin.clone().unwrap_or_default();
     let gloss = bundle.gloss.clone().unwrap_or_default();
@@ -818,7 +828,7 @@ fn ExerciseCard(bundle: ExerciseBundle) -> impl IntoView {
             }}
             {sentence
                 .map(|sentence| {
-                    view! { <RebuildExercise sentence=sentence /> }
+                    view! { <RebuildExercise sentence=sentence settings set_settings /> }
                 })}
         </section>
     }
@@ -890,12 +900,82 @@ fn CharacterCard(character: ExerciseCharacter) -> impl IntoView {
     }
 }
 
-/// Show a sentence, Shuffle, then rebuild it from the shuffled tiles.
+fn level_for(levels: &SentenceLevels, granularity: SentenceGranularity) -> SentenceLevel {
+    match granularity {
+        SentenceGranularity::Coarse => levels.coarse.clone(),
+        SentenceGranularity::Medium => levels
+            .medium
+            .clone()
+            .unwrap_or_else(|| levels.coarse.clone()),
+        SentenceGranularity::Fine => levels.fine.clone().unwrap_or_else(|| levels.coarse.clone()),
+    }
+}
+
+fn level_available(levels: &SentenceLevels, granularity: SentenceGranularity) -> bool {
+    match granularity {
+        SentenceGranularity::Coarse => true,
+        SentenceGranularity::Medium => levels.medium.is_some(),
+        SentenceGranularity::Fine => levels.fine.is_some(),
+    }
+}
+
+fn initial_granularity(
+    levels: &SentenceLevels,
+    preferred: SentenceGranularity,
+) -> SentenceGranularity {
+    if level_available(levels, preferred) {
+        preferred
+    } else {
+        SentenceGranularity::Coarse
+    }
+}
+
+fn shuffled_indices(len: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..len).collect();
+    let n = order.len();
+    for i in (1..n).rev() {
+        let j = (js_sys::Math::random() * (i + 1) as f64).floor() as usize;
+        order.swap(i, j.min(i));
+    }
+    if order.len() > 1 && order.iter().enumerate().all(|(i, &v)| i == v) {
+        order.rotate_left(1);
+    }
+    order
+}
+
+fn build_sentence(level: &SentenceLevel, order: &[usize]) -> String {
+    let mut built = String::new();
+    for (slot, &tile_index) in order.iter().enumerate() {
+        if let Some(gap) = level.gaps.get(slot) {
+            built.push_str(gap);
+        }
+        if let Some(tile) = level.tiles.get(tile_index) {
+            built.push_str(&tile.text);
+        }
+    }
+    if let Some(last) = level.gaps.get(order.len()) {
+        built.push_str(last);
+    }
+    built
+}
+
+/// Show a sentence, Shuffle, then rebuild it from the shuffled tiles at any
+/// of its three granularities. Punctuation stays fixed in its gaps and only
+/// movable word/compound/phrase tiles are shuffled.
 #[component]
-fn RebuildExercise(sentence: ExerciseSentence) -> impl IntoView {
-    let parts = Arc::new(sentence.parts.clone());
+fn RebuildExercise(
+    sentence: ExerciseSentence,
+    settings: ReadSignal<Settings>,
+    set_settings: WriteSignal<Settings>,
+) -> impl IntoView {
+    let word_id = sentence.word_id.clone();
     let target_text = Arc::new(sentence.sentence.clone());
     let translation = sentence.translation.clone();
+    let levels = Arc::new(sentence.levels);
+    let preferred = settings.get_untracked().sentence_granularity;
+    let initial = initial_granularity(&levels, preferred);
+    let (granularity, set_granularity) = signal(initial);
+    let (level, set_level) = signal(level_for(&levels, initial));
     let (started, set_started) = signal(false);
     let (available, set_available) = signal(Vec::<usize>::new());
     let (placed, set_placed) = signal(Vec::<usize>::new());
@@ -903,17 +983,12 @@ fn RebuildExercise(sentence: ExerciseSentence) -> impl IntoView {
     let (correct, set_correct) = signal(false);
 
     let shuffle = {
-        let parts = parts.clone();
+        let levels = levels.clone();
         move |_| {
-            let mut order: Vec<usize> = (0..parts.len()).collect();
-            let n = order.len();
-            for i in (1..n).rev() {
-                let j = (js_sys::Math::random() * (i + 1) as f64).floor() as usize;
-                order.swap(i, j.min(i));
-            }
-            if order.len() > 1 && order.iter().enumerate().all(|(i, &v)| i == v) {
-                order.rotate_left(1);
-            }
+            let next = granularity.get_untracked();
+            let next_level = level_for(&levels, next);
+            let order = shuffled_indices(next_level.tiles.len());
+            set_level.set(next_level);
             set_available.set(order);
             set_placed.set(Vec::new());
             set_message.set(String::new());
@@ -922,8 +997,31 @@ fn RebuildExercise(sentence: ExerciseSentence) -> impl IntoView {
         }
     };
 
+    let choose = {
+        let levels = levels.clone();
+        move |next: SentenceGranularity| {
+            if !level_available(&levels, next) {
+                return;
+            }
+            let next_level = level_for(&levels, next);
+            set_granularity.set(next);
+            set_level.set(next_level.clone());
+            // Switching on a card also makes the chosen granularity the
+            // default for the next exercise.
+            set_settings.update(|value| value.sentence_granularity = next);
+            settings.get_untracked().save();
+            if started.get_untracked() {
+                set_available.set(shuffled_indices(next_level.tiles.len()));
+            } else {
+                set_available.set(Vec::new());
+            }
+            set_placed.set(Vec::new());
+            set_message.set(String::new());
+            set_correct.set(false);
+        }
+    };
+
     let place = {
-        let parts = parts.clone();
         let target_text = target_text.clone();
         move |index: usize| {
             if correct.get_untracked() {
@@ -939,8 +1037,9 @@ fn RebuildExercise(sentence: ExerciseSentence) -> impl IntoView {
             });
             let mut now = placed.get_untracked();
             now.push(index);
-            if now.len() == parts.len() {
-                let built: String = now.iter().map(|&i| parts[i].as_str()).collect();
+            let level_now = level.get_untracked();
+            if now.len() == level_now.tiles.len() {
+                let built = build_sentence(&level_now, &now);
                 if built == *target_text {
                     set_message.set("Correct!".to_owned());
                     set_correct.set(true);
@@ -962,14 +1061,43 @@ fn RebuildExercise(sentence: ExerciseSentence) -> impl IntoView {
         }
     };
 
+    let granularity_buttons = SentenceGranularity::ALL
+        .into_iter()
+        .map(|option| {
+            let is_available = level_available(&levels, option);
+            let choose = choose.clone();
+            view! {
+                <button
+                    type="button"
+                    class=move || {
+                        if granularity.get() == option {
+                            "granularity-option active".to_owned()
+                        } else {
+                            "granularity-option".to_owned()
+                        }
+                    }
+                    aria-pressed=move || {
+                        if granularity.get() == option { "true" } else { "false" }
+                    }
+                    disabled=!is_available
+                    title=option.description()
+                    on:click=move |_| choose(option)
+                >
+                    {option.label()}
+                </button>
+            }
+        })
+        .collect::<Vec<_>>();
+
     let shuffle_button = shuffle.clone();
     let shuffle_again = shuffle.clone();
-    let for_placed = parts.clone();
-    let for_available = parts.clone();
 
     view! {
         <div class="rebuild-exercise">
             <h4>"Rebuild the sentence"</h4>
+            <div class="sentence-granularity" role="group" aria-label="Tile granularity">
+                {granularity_buttons}
+            </div>
             {move || {
                 if !started.get() {
                     view! {
@@ -983,42 +1111,97 @@ fn RebuildExercise(sentence: ExerciseSentence) -> impl IntoView {
                     }
                     .into_any()
                 } else {
+                    let level_now = level.get();
                     let placed_now = placed.get();
                     let available_now = available.get();
+                    let tiles = level_now.tiles;
+                    let gaps = level_now.gaps;
+                    let mut built_children: Vec<AnyView> = Vec::new();
+                    for (slot, gap) in gaps.iter().take(tiles.len()).enumerate() {
+                        if !gap.is_empty() {
+                            built_children.push(
+                                view! {
+                                    <span class="sentence-fixed">{gap.clone()}</span>
+                                }
+                                .into_any(),
+                            );
+                        }
+                        if let Some(&tile_index) = placed_now.get(slot) {
+                            if let Some(tile) = tiles.get(tile_index) {
+                                let text = tile.text.clone();
+                                built_children.push(
+                                    view! {
+                                        <span class="sentence-tile placed">{text}</span>
+                                    }
+                                    .into_any(),
+                                );
+                            }
+                        } else {
+                            built_children.push(
+                                view! {
+                                    <span class="sentence-slot empty" aria-hidden="true"></span>
+                                }
+                                .into_any(),
+                            );
+                        }
+                    }
+                    if let Some(last_gap) = gaps.last()
+                        && !last_gap.is_empty()
+                    {
+                        built_children.push(
+                            view! {
+                                <span class="sentence-fixed">{last_gap.clone()}</span>
+                            }
+                            .into_any(),
+                        );
+                    }
                     let place = place.clone();
-                    let for_placed = for_placed.clone();
-                    let for_available = for_available.clone();
+                    let tray_children = available_now
+                        .into_iter()
+                        .map(|tile_index| {
+                            let place = place.clone();
+                            let tile = tiles[tile_index].clone();
+                            let text = tile.text.clone();
+                            let pinyin = tile.pinyin.clone();
+                            let tooltip_id = format!("sentence-tooltip-{word_id}-{tile_index}");
+                            let described_by =
+                                pinyin.as_ref().map(|_| tooltip_id.clone());
+                            let tooltip = pinyin.map(|pinyin| {
+                                view! {
+                                    <span
+                                        class="sentence-tile-tooltip"
+                                        id=tooltip_id.clone()
+                                        role="tooltip"
+                                    >
+                                        {pinyin}
+                                    </span>
+                                }
+                            });
+                            view! {
+                                <span class="sentence-tile-wrap">
+                                    <button
+                                        type="button"
+                                        class="sentence-tile"
+                                        data-tile-index=tile_index.to_string()
+                                        aria-describedby=described_by
+                                        on:click=move |_| place(tile_index)
+                                    >
+                                        {text}
+                                    </button>
+                                    {tooltip}
+                                </span>
+                            }
+                            .into_any()
+                        })
+                        .collect::<Vec<_>>();
                     view! {
                         <div class="sentence-rebuild">
                             <p class="sentence-translation">{translation.clone()}</p>
                             <div class="sentence-built" aria-label="Your sentence">
-                                {placed_now
-                                    .iter()
-                                    .map(|&index| {
-                                        view! {
-                                            <span class="sentence-tile placed">
-                                                {for_placed[index].clone()}
-                                            </span>
-                                        }
-                                    })
-                                    .collect::<Vec<_>>()}
+                                {built_children}
                             </div>
                             <div class="sentence-tray">
-                                {available_now
-                                    .into_iter()
-                                    .map(|index| {
-                                        let place = place.clone();
-                                        let text = for_available[index].clone();
-                                        view! {
-                                            <button
-                                                class="sentence-tile"
-                                                on:click=move |_| place(index)
-                                            >
-                                                {text}
-                                            </button>
-                                        }
-                                    })
-                                    .collect::<Vec<_>>()}
+                                {tray_children}
                             </div>
                             <p class=move || {
                                 if message.get().is_empty() {

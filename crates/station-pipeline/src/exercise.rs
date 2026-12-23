@@ -8,10 +8,10 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 
 use station_store::{
-    ComplexCandidate, ComplexWord, Word, cache_word, cached_word, character_components_for,
-    complex_words, ensure_auxiliary_word, known_words_for_project, store_complex,
-    store_exercise_character, store_exercise_sentence, update_word_dictionary, word_entry,
-    words_without_dictionary,
+    ComplexCandidate, ComplexWord, SentenceLayout, SentenceWord, Word, cache_word, cached_word,
+    character_components_for, complex_words, ensure_auxiliary_word, is_han_char,
+    is_sentence_fixed_char, known_words_for_project, store_complex, store_exercise_character,
+    store_exercise_sentence, update_word_dictionary, word_entry, words_without_dictionary,
 };
 use uuid::Uuid;
 
@@ -60,10 +60,23 @@ struct ComplexEntry {
 }
 
 #[derive(Debug, Deserialize)]
+struct SentenceWordEntry {
+    #[serde(default, alias = "text", alias = "word")]
+    hanzi: String,
+    #[serde(default)]
+    pinyin: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct SentenceEntry {
     sentence: String,
     translation: String,
-    parts: Vec<String>,
+    #[serde(default)]
+    words: Vec<SentenceWordEntry>,
+    #[serde(default, alias = "parts")]
+    coarse: Vec<String>,
+    #[serde(default)]
+    medium: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -78,6 +91,7 @@ struct ValidSentence {
     pub sentence: String,
     pub translation: String,
     pub parts: Vec<String>,
+    pub layout: SentenceLayout,
 }
 
 /// The relations a word complex may carry. Anything else from the model is
@@ -164,10 +178,236 @@ fn parse_complex_reply(target: &str, reply: &str) -> Result<Vec<ComplexCandidate
     Ok(validate_complex(target, entries))
 }
 
+fn provided_words(entries: &[SentenceWordEntry]) -> Option<Vec<(String, Option<String>)>> {
+    let mut words = Vec::new();
+    for entry in entries {
+        let text = entry.hanzi.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if text.chars().any(is_sentence_fixed_char) {
+            return None;
+        }
+        let pinyin = entry
+            .pinyin
+            .as_deref()
+            .map(str::trim)
+            .filter(|pinyin| !pinyin.is_empty())
+            .map(str::to_owned);
+        words.push((text.to_owned(), pinyin));
+    }
+    (!words.is_empty()).then_some(words)
+}
+
+/// Finds the words in reading order inside the sentence and returns the fixed
+/// gaps before each word and after the last. A Han character left in a gap
+/// means the word list skipped a word, so the partition is rejected.
+fn gaps_for_words(sentence: &str, words: &[(String, Option<String>)]) -> Option<Vec<String>> {
+    let mut gaps = Vec::with_capacity(words.len() + 1);
+    let mut cursor = 0usize;
+    for (text, _) in words {
+        let rest = sentence.get(cursor..)?;
+        let offset = rest.find(text)?;
+        let gap = &rest[..offset];
+        if gap.chars().any(is_han_char) {
+            return None;
+        }
+        gaps.push(gap.to_owned());
+        cursor += offset + text.len();
+    }
+    let trailing = sentence.get(cursor..)?;
+    if trailing.chars().any(is_han_char) {
+        return None;
+    }
+    gaps.push(trailing.to_owned());
+    Some(gaps)
+}
+
+/// Turns a list of punctuation-free chunks into a group id per word. Every
+/// chunk must be an exact concatenation of consecutive words, and no chunk may
+/// span a fixed punctuation gap.
+fn groups_from_chunks(
+    chunks: &[String],
+    words: &[(String, Option<String>)],
+    gaps: &[String],
+) -> Option<Vec<i32>> {
+    if chunks.is_empty() || words.is_empty() {
+        return None;
+    }
+    let mut ids = Vec::with_capacity(words.len());
+    let mut word_index = 0usize;
+    for (group_index, chunk) in chunks.iter().enumerate() {
+        let chunk = chunk.trim();
+        if chunk.is_empty() || chunk.chars().any(is_sentence_fixed_char) {
+            return None;
+        }
+        let mut matched = String::new();
+        let mut group_words = 0usize;
+        while word_index < words.len() && matched.len() < chunk.len() {
+            if group_words > 0 && !gaps[word_index].is_empty() {
+                return None;
+            }
+            matched.push_str(&words[word_index].0);
+            ids.push(i32::try_from(group_index).ok()?);
+            word_index += 1;
+            group_words += 1;
+            if matched.len() > chunk.len() {
+                return None;
+            }
+        }
+        if matched != chunk || group_words == 0 {
+            return None;
+        }
+    }
+    (word_index == words.len()).then_some(ids)
+}
+
+fn group_count(ids: &[i32]) -> usize {
+    let mut seen = HashSet::new();
+    ids.iter().filter(|id| seen.insert(**id)).count()
+}
+
+fn default_groups(words_len: usize, gaps: &[String], max_words: usize) -> Vec<i32> {
+    let mut ids = Vec::with_capacity(words_len);
+    let mut group = 0i32;
+    let mut count = 0usize;
+    for (index, gap) in gaps.iter().take(words_len).enumerate() {
+        if index > 0 && (!gap.is_empty() || count >= max_words) {
+            group += 1;
+            count = 0;
+        }
+        ids.push(group);
+        count += 1;
+    }
+    ids
+}
+
+/// Coarsens medium groups to phrase chunks by merging at most two adjacent
+/// medium groups within a punctuation-free run.
+fn coarsen_ids(medium_ids: &[i32], gaps: &[String]) -> Vec<i32> {
+    let Some(&first) = medium_ids.first() else {
+        return Vec::new();
+    };
+    let mut coarse = Vec::with_capacity(medium_ids.len());
+    let mut coarse_id = 0i32;
+    let mut previous_medium = first;
+    let mut medium_groups_in_coarse = 1usize;
+    coarse.push(coarse_id);
+    for index in 1..medium_ids.len() {
+        if medium_ids[index] == previous_medium {
+            coarse.push(coarse_id);
+            continue;
+        }
+        let punctuation_break = !gaps[index].is_empty();
+        if punctuation_break || medium_groups_in_coarse >= 2 {
+            coarse_id += 1;
+            medium_groups_in_coarse = 0;
+        }
+        coarse.push(coarse_id);
+        medium_groups_in_coarse += 1;
+        previous_medium = medium_ids[index];
+    }
+    coarse
+}
+
+fn layout_from_words(
+    sentence: &str,
+    words: Vec<(String, Option<String>)>,
+    coarse_chunks: &[String],
+    medium_chunks: &[String],
+) -> Option<SentenceLayout> {
+    let gaps = gaps_for_words(sentence, &words)?;
+    let medium_ids = groups_from_chunks(medium_chunks, &words, &gaps)
+        .unwrap_or_else(|| default_groups(words.len(), &gaps, 2));
+    let medium_count = group_count(&medium_ids);
+    let coarse_ids = groups_from_chunks(coarse_chunks, &words, &gaps)
+        .filter(|ids| group_count(ids) <= medium_count)
+        .unwrap_or_else(|| coarsen_ids(&medium_ids, &gaps));
+    let layout_words = words
+        .into_iter()
+        .enumerate()
+        .map(|(index, (text, pinyin))| SentenceWord {
+            text,
+            pinyin,
+            coarse: coarse_ids[index],
+            medium: medium_ids[index],
+        })
+        .collect();
+    let layout = SentenceLayout {
+        words: layout_words,
+        gaps,
+    };
+    (layout.reconstruct() == sentence).then_some(layout)
+}
+
+/// Last-resort repair when the model's word tokens do not partition the
+/// sentence: one movable tile per non-punctuation character, with punctuation
+/// still fixed in its gaps and no pinyin.
+fn fallback_layout(sentence: &str) -> Option<SentenceLayout> {
+    let mut raw_words = Vec::new();
+    let mut gaps = vec![String::new()];
+    for character in sentence.chars() {
+        if is_sentence_fixed_char(character) {
+            gaps.last_mut()?.push(character);
+        } else {
+            raw_words.push((character.to_string(), None));
+            gaps.push(String::new());
+        }
+    }
+    if raw_words.is_empty() {
+        return None;
+    }
+    let word_count = raw_words.len();
+    let medium_ids = default_groups(word_count, &gaps, 2);
+    let coarse_ids = coarsen_ids(&medium_ids, &gaps);
+    let words = raw_words
+        .into_iter()
+        .enumerate()
+        .map(|(index, (text, pinyin))| SentenceWord {
+            text,
+            pinyin,
+            coarse: coarse_ids[index],
+            medium: medium_ids[index],
+        })
+        .collect();
+    let layout = SentenceLayout { words, gaps };
+    (layout.reconstruct() == sentence).then_some(layout)
+}
+
+fn build_layout(
+    sentence: &str,
+    entries: Vec<SentenceWordEntry>,
+    coarse_chunks: &[String],
+    medium_chunks: &[String],
+) -> Option<SentenceLayout> {
+    let Some(words) = provided_words(&entries) else {
+        return fallback_layout(sentence);
+    };
+    let Some(layout) = layout_from_words(sentence, words, coarse_chunks, medium_chunks) else {
+        return fallback_layout(sentence);
+    };
+    if let Some(levels) = layout.levels()
+        && levels.coarse.reconstruct() == sentence
+        && levels
+            .medium
+            .as_ref()
+            .is_none_or(|level| level.reconstruct() == sentence)
+        && levels
+            .fine
+            .as_ref()
+            .is_none_or(|level| level.reconstruct() == sentence)
+    {
+        return Some(layout);
+    }
+    fallback_layout(sentence)
+}
+
 /// One sentence from the model, checked against what the shuffle-and-rebuild
-/// exercise needs: it must contain the target, and its tiles must rebuild it
-/// exactly. A reply with inconsistent parts is repaired by falling back to
-/// per-character tiles; a reply without the target is rejected.
+/// exercise needs: it must contain the target, its movable words must rebuild
+/// the sentence around fixed punctuation, and every granularity must preserve
+/// that exact sentence. A reply with inconsistent words or chunks is repaired
+/// by falling back to per-character movable tiles; a reply without the target
+/// is rejected.
 fn validate_sentence(target: &str, entry: SentenceEntry) -> Option<ValidSentence> {
     let sentence = entry.sentence.trim().to_owned();
     if sentence.is_empty() {
@@ -179,22 +419,23 @@ fn validate_sentence(target: &str, entry: SentenceEntry) -> Option<ValidSentence
         return None;
     }
     let translation = entry.translation.trim().to_owned();
-    let mut parts: Vec<String> = entry
-        .parts
-        .into_iter()
-        .map(|part| part.trim().to_owned())
-        .filter(|part| !part.is_empty())
-        .collect();
-    if parts.join("") != sentence {
-        parts = sentence.chars().map(|ch| ch.to_string()).collect();
-    }
-    if parts.len() < 2 {
+    let layout = build_layout(&sentence, entry.words, &entry.coarse, &entry.medium)?;
+    let levels = layout.levels()?;
+    let words_text: String = layout.words.iter().map(|word| word.text.as_str()).collect();
+    if !station_store::lookup_key(&words_text).contains(target_key.as_ref()) {
         return None;
     }
+    let parts: Vec<String> = levels
+        .coarse
+        .tiles
+        .iter()
+        .map(|tile| tile.text.clone())
+        .collect();
     Some(ValidSentence {
         sentence,
         translation,
         parts,
+        layout,
     })
 }
 
@@ -335,6 +576,7 @@ pub async fn generate_set(
                 &sentence.sentence,
                 &sentence.translation,
                 &sentence.parts,
+                &sentence.layout,
             )
             .await
             {
@@ -655,30 +897,220 @@ mod tests {
         assert!(kept.is_empty());
     }
 
+    fn word(hanzi: &str, pinyin: &str) -> SentenceWordEntry {
+        SentenceWordEntry {
+            hanzi: hanzi.to_owned(),
+            pinyin: Some(pinyin.to_owned()),
+        }
+    }
+
+    fn tile_texts(level: &station_store::SentenceLevel) -> Vec<&str> {
+        level.tiles.iter().map(|tile| tile.text.as_str()).collect()
+    }
+
+    fn assert_no_punctuation_in_tiles(levels: &station_store::SentenceLevels, sentence: &str) {
+        for level in [
+            levels.coarse.clone(),
+            levels.medium.clone().unwrap(),
+            levels.fine.clone().unwrap(),
+        ] {
+            for tile in &level.tiles {
+                assert!(
+                    !tile.text.chars().any(is_sentence_fixed_char),
+                    "tile {:?} must not contain fixed punctuation",
+                    tile.text
+                );
+                assert!(
+                    !tile.text.contains('。') && !tile.text.contains('，'),
+                    "tile {:?} leaked punctuation",
+                    tile.text
+                );
+            }
+            assert_eq!(level.reconstruct(), sentence);
+        }
+    }
+
     #[test]
-    fn a_sentence_partition_is_kept_and_a_bad_one_falls_back_to_characters() {
+    fn three_granularities_preserve_sentence_punctuation_and_pinyin() {
+        let sentence = "他站在太空舱里，朝透明的窗外看。";
         let good = validate_sentence(
-            "牙膏",
+            "窗外",
             SentenceEntry {
-                sentence: "我买了牙膏。".to_owned(),
-                translation: "I bought toothpaste.".to_owned(),
-                parts: vec!["我".into(), "买了".into(), "牙膏。".into()],
+                sentence: "他站在太空舱里，朝透明的窗外看。".to_owned(),
+                translation: "He stands in the space capsule and looks out.".to_owned(),
+                words: vec![
+                    word("他", "tā"),
+                    word("站", "zhàn"),
+                    word("在", "zài"),
+                    word("太空舱", "tài kōng cāng"),
+                    word("里", "lǐ"),
+                    word("朝", "cháo"),
+                    word("透明", "tòu míng"),
+                    word("的", "de"),
+                    word("窗外", "chuāng wài"),
+                    word("看", "kàn"),
+                ],
+                coarse: vec!["他站在太空舱里".into(), "朝透明的窗外看".into()],
+                medium: vec![
+                    "他".into(),
+                    "站在".into(),
+                    "太空舱里".into(),
+                    "朝".into(),
+                    "透明".into(),
+                    "的".into(),
+                    "窗外".into(),
+                    "看".into(),
+                ],
             },
         )
         .unwrap();
-        assert_eq!(good.parts, vec!["我", "买了", "牙膏。"]);
+        assert_eq!(good.sentence, sentence);
+        let levels = good.layout.levels().unwrap();
+        assert_eq!(
+            tile_texts(&levels.coarse),
+            vec!["他站在太空舱里", "朝透明的窗外看"]
+        );
+        assert_eq!(
+            tile_texts(levels.medium.as_ref().unwrap()),
+            vec!["他", "站在", "太空舱里", "朝", "透明", "的", "窗外", "看"]
+        );
+        assert_eq!(
+            tile_texts(levels.fine.as_ref().unwrap()),
+            vec![
+                "他",
+                "站",
+                "在",
+                "太空舱",
+                "里",
+                "朝",
+                "透明",
+                "的",
+                "窗外",
+                "看"
+            ]
+        );
+        assert_eq!(
+            levels.medium.as_ref().unwrap().tiles[2].pinyin.as_deref(),
+            Some("tài kōng cāng lǐ")
+        );
+        assert_eq!(
+            levels.coarse.tiles[0].pinyin.as_deref(),
+            Some("tā zhàn zài tài kōng cāng lǐ")
+        );
+        assert_eq!(
+            levels.fine.as_ref().unwrap().tiles[9].pinyin.as_deref(),
+            Some("kàn")
+        );
+        assert_eq!(good.layout.gaps[5], "，");
+        assert_eq!(good.layout.gaps[10], "。");
+        assert_no_punctuation_in_tiles(&levels, sentence);
+        assert_eq!(
+            good.parts,
+            vec!["他站在太空舱里".to_owned(), "朝透明的窗外看".to_owned()]
+        );
+    }
 
+    #[test]
+    fn a_bad_word_partition_falls_back_to_character_tiles_without_moving_punctuation() {
         let repaired = validate_sentence(
             "牙膏",
             SentenceEntry {
                 sentence: "我买了牙膏。".to_owned(),
                 translation: "I bought toothpaste.".to_owned(),
-                parts: vec!["我买了".into(), "牙刷。".into()],
+                words: vec![
+                    word("我", "wǒ"),
+                    word("买了", "mǎi le"),
+                    word("牙刷", "yáshuā"),
+                ],
+                coarse: vec!["我".into(), "买了".into(), "牙刷".into()],
+                medium: vec!["我".into(), "买了".into(), "牙刷".into()],
             },
         )
         .unwrap();
-        assert_eq!(repaired.parts.concat(), "我买了牙膏。");
-        assert_eq!(repaired.parts.len(), "我买了牙膏。".chars().count());
+        assert_eq!(repaired.sentence, "我买了牙膏。");
+        let levels = repaired.layout.levels().unwrap();
+        assert_eq!(
+            tile_texts(levels.fine.as_ref().unwrap()),
+            vec!["我", "买", "了", "牙", "膏"]
+        );
+        assert_eq!(repaired.parts.concat(), "我买了牙膏");
+        assert!(
+            repaired
+                .layout
+                .words
+                .iter()
+                .all(|word| word.pinyin.is_none())
+        );
+        assert_eq!(repaired.layout.gaps.last().map(String::as_str), Some("。"));
+        assert_no_punctuation_in_tiles(&levels, "我买了牙膏。");
+    }
+
+    #[test]
+    fn malformed_chunks_are_repaired_to_word_groups_and_keep_pinyin() {
+        let repaired = validate_sentence(
+            "牙膏",
+            SentenceEntry {
+                sentence: "我今天买了牙膏。".to_owned(),
+                translation: "I bought toothpaste today.".to_owned(),
+                words: vec![
+                    word("我", "wǒ"),
+                    word("今天", "jīntiān"),
+                    word("买", "mǎi"),
+                    word("了", "le"),
+                    word("牙膏", "yágāo"),
+                ],
+                // Model slipped punctuation into a coarse chunk; it must be
+                // rejected and repaired, never handed to the screen as a tile.
+                coarse: vec!["我".into(), "今天买了。".into(), "牙膏".into()],
+                medium: vec!["我".into(), "今天".into(), "买了".into(), "牙膏".into()],
+            },
+        )
+        .unwrap();
+        let levels = repaired.layout.levels().unwrap();
+        assert_no_punctuation_in_tiles(&levels, "我今天买了牙膏。");
+        assert_eq!(
+            tile_texts(levels.medium.as_ref().unwrap()),
+            vec!["我", "今天", "买了", "牙膏"]
+        );
+        assert_eq!(
+            levels.medium.as_ref().unwrap().tiles[2].pinyin.as_deref(),
+            Some("mǎi le")
+        );
+        assert_eq!(
+            tile_texts(levels.fine.as_ref().unwrap()),
+            vec!["我", "今天", "买", "了", "牙膏"]
+        );
+        assert!(levels.coarse.tiles.len() <= levels.medium.as_ref().unwrap().tiles.len());
+        assert_eq!(levels.coarse.reconstruct(), "我今天买了牙膏。");
+    }
+
+    #[test]
+    fn parse_sentence_reply_reads_word_tokens_and_three_levels() {
+        let reply = r#"{
+            "sentence": "我今天买了牙膏。",
+            "translation": "I bought toothpaste today.",
+            "words": [
+                {"hanzi": "我", "pinyin": "wǒ"},
+                {"hanzi": "今天", "pinyin": "jīntiān"},
+                {"hanzi": "买", "pinyin": "mǎi"},
+                {"hanzi": "了", "pinyin": "le"},
+                {"hanzi": "牙膏", "pinyin": "yágāo"}
+            ],
+            "coarse": ["我", "今天买了", "牙膏"],
+            "medium": ["我", "今天", "买了", "牙膏"]
+        }"#;
+        let sentence = parse_sentence_reply("牙膏", reply).unwrap().unwrap();
+        assert_eq!(sentence.parts, vec!["我", "今天买了", "牙膏"]);
+        let levels = sentence.layout.levels().unwrap();
+        assert_eq!(tile_texts(&levels.coarse), vec!["我", "今天买了", "牙膏"]);
+        assert_eq!(
+            tile_texts(levels.medium.as_ref().unwrap()),
+            vec!["我", "今天", "买了", "牙膏"]
+        );
+        assert_eq!(
+            tile_texts(levels.fine.as_ref().unwrap()),
+            vec!["我", "今天", "买", "了", "牙膏"]
+        );
     }
 
     #[test]
@@ -689,10 +1121,46 @@ mod tests {
                 SentenceEntry {
                     sentence: "我买了牙刷。".to_owned(),
                     translation: "I bought a toothbrush.".to_owned(),
-                    parts: vec!["我".into(), "买了".into(), "牙刷。".into()],
+                    words: vec![
+                        word("我", "wǒ"),
+                        word("买了", "mǎi le"),
+                        word("牙刷", "yáshuā")
+                    ],
+                    coarse: vec!["我".into(), "买了".into(), "牙刷".into()],
+                    medium: vec!["我".into(), "买了".into(), "牙刷".into()],
                 },
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn an_empty_sentence_or_empty_reply_is_rejected() {
+        assert!(
+            validate_sentence(
+                "牙膏",
+                SentenceEntry {
+                    sentence: "   ".to_owned(),
+                    translation: "nothing".to_owned(),
+                    words: Vec::new(),
+                    coarse: Vec::new(),
+                    medium: Vec::new(),
+                },
+            )
+            .is_none()
+        );
+        assert!(
+            validate_sentence(
+                "牙膏",
+                SentenceEntry {
+                    sentence: "牙膏。".to_owned(),
+                    translation: "toothpaste".to_owned(),
+                    words: Vec::new(),
+                    coarse: Vec::new(),
+                    medium: Vec::new(),
+                },
+            )
+            .is_some()
         );
     }
 }

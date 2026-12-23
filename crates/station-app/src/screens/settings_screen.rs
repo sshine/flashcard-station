@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use crate::api::{self, Project};
 use crate::app::Screen;
 use crate::screens::Header;
-use crate::settings::{Conversion, SESSION_SIZES, Settings};
+use crate::settings::{Conversion, SESSION_SIZES, SentenceGranularity, Settings};
 
 /// The settings.
 #[component]
@@ -32,6 +32,10 @@ pub fn SettingsScreen(
     };
     let choose_conversion = move |conversion: Conversion| {
         set_settings.update(|value| value.conversion = conversion);
+        settings.get_untracked().save();
+    };
+    let choose_granularity = move |granularity: SentenceGranularity| {
+        set_settings.update(|value| value.sentence_granularity = granularity);
         settings.get_untracked().save();
     };
 
@@ -197,6 +201,36 @@ pub fn SettingsScreen(
                 <p class="hint">
                     "Conversion applies to the next paste: the model rewrites the text \
                      into the chosen script before it is indexed."
+                </p>
+
+                <fieldset class="sentence-granularity-setting">
+                    <legend>"Sentence rebuild tiles"</legend>
+                    {SentenceGranularity::ALL
+                        .into_iter()
+                        .map(|granularity| {
+                            view! {
+                                <label>
+                                    <input
+                                        type="radio"
+                                        name="sentence-granularity"
+                                        prop:checked=move || {
+                                            settings.get().sentence_granularity == granularity
+                                        }
+                                        on:change=move |_| choose_granularity(granularity)
+                                    />
+                                    " "
+                                    {granularity.label()}
+                                    <span class="hint">
+                                        {format!(" — {}", granularity.description())}
+                                    </span>
+                                </label>
+                            }
+                        })
+                        .collect::<Vec<_>>()}
+                </fieldset>
+                <p class="hint">
+                    "The default number of tiles in Rebuild the sentence. Punctuation \
+                     always stays fixed, and each sentence can also be switched on its card."
                 </p>
 
                 <h2>"Projects"</h2>

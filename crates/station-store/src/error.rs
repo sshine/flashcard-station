@@ -8,6 +8,9 @@ pub enum StoreError {
     #[error("a migration failed to apply: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 
+    #[error("could not serialize an exercise sentence: {0}")]
+    Json(#[from] serde_json::Error),
+
     #[error("no project named {0}")]
     NoProject(String),
 

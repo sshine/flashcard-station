@@ -114,8 +114,9 @@ target, and never the target itself.
 
 JSON only. No markdown, no code fences, no commentary.";
 
-/// The sentence writer: one simple textbook sentence for a target word, cut
-/// into tiles for the shuffle-and-rebuild exercise.
+/// The sentence writer: one simple textbook sentence for a target word, with
+/// word-level pinyin and three granularities for the shuffle-and-rebuild
+/// exercise. Punctuation is never part of a movable tile.
 pub const EXERCISE_SENTENCE: &str = "\
 You are the sentence writer of a Chinese-learning service. The user message \
 names one target word with its meaning, its word complex, and the words the \
@@ -127,13 +128,24 @@ Rules:
 rare, literary or advanced vocabulary.
 - The target word must appear exactly once, written in the same script.
 - Choose a fresh, concrete situation; do not reuse a stock example sentence.
-- Split the sentence into 3 to 7 consecutive chunks: the parts joined in \
-order must equal the sentence exactly, punctuation included. Never split the \
-target word across two chunks.
 - translation is a short, natural English translation.
+- `words` is every word in the sentence in reading order, as dictionary \
+lexemes rather than single characters when a word has several characters \
+(我今天买了牙膏 → 我 / 今天 / 买 / 了 / 牙膏). Punctuation is never in a word. \
+Give each word its tone-marked pinyin.
+- `coarse` groups the same words into 2 to 5 phrase chunks, in order, with no \
+punctuation and no spaces: joining coarse must equal joining the word hanzi \
+exactly (e.g. [\"我\", \"今天买了\", \"牙膏\"]). This is the default rebuild \
+level.
+- `medium` groups the same words into compound or phrase chunks that are \
+finer than coarse and coarser than single words, also in order, without \
+punctuation: joining medium must equal joining the word hanzi exactly (e.g. \
+[\"我\", \"今天\", \"买了\", \"牙膏\"]).
+- Never split the target word across words or chunks.
 - Reply with JSON in exactly this shape, and nothing else:
   {\"sentence\": \"<the sentence>\", \"translation\": \"<English>\", \
-\"parts\": [\"<chunk>\", \"<chunk>\", ...]}
+\"words\": [{\"hanzi\": \"<word>\", \"pinyin\": \"<tone-marked pinyin>\"}, ...], \
+\"coarse\": [\"<chunk>\", ...], \"medium\": [\"<chunk>\", ...]}
 
 JSON only. No markdown, no code fences, no commentary.";
 

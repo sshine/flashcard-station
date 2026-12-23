@@ -3310,6 +3310,7 @@ dependencies = [
  "chrono",
  "hanconv",
  "serde",
+ "serde_json",
  "sqlx",
  "station-srs",
  "station-srs-components",

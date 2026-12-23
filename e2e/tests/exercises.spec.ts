@@ -256,20 +256,152 @@ test("hard words order by failure, show rating squares, and build a set", async 
     fullPage: true,
   });
 
-  // The sentence is shown, Shuffle hides it, and the tiles rebuild it.
+  // The sentence is shown, Shuffle hides it, and the tiles rebuild it at
+  // three granularities. Punctuation is always fixed, never in a tile.
+  const tray = () => card.locator(".sentence-tray");
+  const trayButton = (text: string) =>
+    tray()
+      .locator("button.sentence-tile")
+      .filter({ hasText: new RegExp(`^${text}$`) });
+  const trayTexts = () =>
+    tray()
+      .locator("button.sentence-tile")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => (node.textContent ?? "").trim()),
+      );
+  const expectTiles = async (expected: string[]) => {
+    await expect(tray().locator("button.sentence-tile")).toHaveCount(
+      expected.length,
+    );
+    await expect
+      .poll(async () => (await trayTexts()).sort())
+      .toEqual([...expected].sort());
+  };
+  const expectPunctuationFixed = async () => {
+    for (const text of await trayTexts()) {
+      expect(text).not.toMatch(/[。，！？；：、,.!?;:]/);
+    }
+    await expect(tray().locator(".sentence-fixed")).toHaveCount(0);
+    await expect(card.locator(".sentence-built .sentence-fixed")).toHaveText(
+      "。",
+    );
+  };
+  const tooltipFor = (text: string) =>
+    trayButton(text)
+      .locator("xpath=..")
+      .locator(".sentence-tile-tooltip");
+  const expectTooltipAbove = async (text: string, pinyin: string) => {
+    const button = trayButton(text);
+    await button.hover();
+    const tooltip = tooltipFor(text);
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveText(pinyin);
+    const tip = await tooltip.boundingBox();
+    const tile = await button.boundingBox();
+    expect(tip).not.toBeNull();
+    expect(tile).not.toBeNull();
+    if (tip && tile) {
+      expect(tip.y + tip.height).toBeLessThanOrEqual(tile.y + 1);
+      const width = page.viewportSize()!.width;
+      expect(tip.x).toBeGreaterThanOrEqual(0);
+      expect(tip.x + tip.width).toBeLessThanOrEqual(width + 0.5);
+    }
+  };
+  const chooseGranularity = async (label: string) => {
+    const button = card
+      .getByRole("group", { name: "Tile granularity" })
+      .getByRole("button", { name: label, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  };
+
   await expect(card.locator(".sentence-text")).toBeVisible();
+  const granularity = card.getByRole("group", { name: "Tile granularity" });
+  await expect(granularity.getByRole("button")).toHaveCount(3);
+  await expect(
+    granularity.getByRole("button", { name: "Phrases", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+
   await card.getByRole("button", { name: "Shuffle" }).click();
   await expect(card.locator(".sentence-text")).toHaveCount(0);
-  for (const part of ["我", "今天", "买了", "牙膏", "。"]) {
-    await card
-      .locator(".sentence-tray button")
-      .filter({ hasText: new RegExp(`^${part}$`) })
-      .click();
+  await expectTiles(["我", "今天买了", "牙膏"]);
+  await expectPunctuationFixed();
+  await expectTooltipAbove("今天买了", "jīntiān mǎi le");
+  await page.mouse.move(0, 0);
+  for (const part of ["我", "今天买了", "牙膏"]) {
+    await trayButton(part).click();
+  }
+  await expect(card.locator(".message.correct")).toHaveText("Correct!");
+  await expect(card.locator(".sentence-built")).toContainText("我今天买了牙膏。");
+
+  // Switch granularity on the same sentence: medium compounds.
+  await chooseGranularity("Compounds");
+  await expect(card.locator(".message")).toHaveText("");
+  await expectTiles(["我", "今天", "买了", "牙膏"]);
+  await expectPunctuationFixed();
+  await expectTooltipAbove("买了", "mǎi le");
+  await page.mouse.move(0, 0);
+  for (const part of ["我", "今天", "买了", "牙膏"]) {
+    await trayButton(part).click();
   }
   await expect(card.locator(".message.correct")).toHaveText("Correct!");
 
-  // The end-of-set summary links here, and the desktop layout stays tidy.
+  // Finest granularity: one word per tile, with pinyin tooltip on hover and
+  // keyboard focus, wrong feedback, shuffle again and undo.
+  await chooseGranularity("Words");
+  await expectTiles(["我", "今天", "买", "了", "牙膏"]);
+  await expectPunctuationFixed();
+  for (const part of ["牙膏", "我", "今天", "买", "了"]) {
+    await trayButton(part).click();
+  }
+  await expect(card.locator(".message.wrong")).toContainText("Not quite");
+  await card.getByRole("button", { name: "Shuffle again" }).click();
+  await expect(card.locator(".message")).toHaveText("");
+  await expectTiles(["我", "今天", "买", "了", "牙膏"]);
+
+  await trayButton("我").click();
+  await expect(card.locator(".sentence-slot.empty")).toHaveCount(4);
+  await card.getByRole("button", { name: "Undo" }).click();
+  await expect(card.locator(".sentence-slot.empty")).toHaveCount(5);
+
+  const today = trayButton("今天");
+  await today.focus();
+  await expect(tooltipFor("今天")).toBeVisible();
+  await expect(tooltipFor("今天")).toHaveText("jīntiān");
+  await expectTooltipAbove("今天", "jīntiān");
+  await page.screenshot({
+    path: `${OUT}/exercises-sentence-phone.png`,
+    fullPage: true,
+  });
+  const phoneOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(phoneOverflow).toBeLessThanOrEqual(0);
+  await page.mouse.move(0, 0);
+  for (const part of ["我", "今天", "买", "了", "牙膏"]) {
+    await trayButton(part).click();
+  }
+  await expect(card.locator(".message.correct")).toHaveText("Correct!");
+
+  // Desktop: tooltip stays above a tile and the layout has no overflow.
   await page.setViewportSize({ width: 1440, height: 900 });
+  await chooseGranularity("Compounds");
+  await expectTiles(["我", "今天", "买了", "牙膏"]);
+  await expectPunctuationFixed();
+  await expectTooltipAbove("买了", "mǎi le");
+  await page.screenshot({
+    path: `${OUT}/exercises-sentence-desktop.png`,
+    fullPage: true,
+  });
+  const desktopTooltipOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(desktopTooltipOverflow).toBeLessThanOrEqual(0);
+  await page.mouse.move(0, 0);
+  for (const part of ["我", "今天", "买了", "牙膏"]) {
+    await trayButton(part).click();
+  }
+  await expect(card.locator(".message.correct")).toHaveText("Correct!");
   await page.screenshot({
     path: `${OUT}/exercises-set-desktop.png`,
     fullPage: true,

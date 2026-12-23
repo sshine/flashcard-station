@@ -94,13 +94,204 @@ pub struct ExerciseCharacter {
     pub components: Vec<CharacterComponent>,
 }
 
-/// One generated sentence, split into the tiles the screen shuffles.
+/// Whether a character is a Han ideograph: the part of a sentence that must
+/// be covered by movable word tiles rather than fixed punctuation.
+pub fn is_han_char(character: char) -> bool {
+    matches!(
+        character,
+        '\u{3400}'..='\u{4dbf}'
+            | '\u{4e00}'..='\u{9fff}'
+            | '\u{f900}'..='\u{faff}'
+            | '\u{20000}'..='\u{2fa1f}'
+    )
+}
+
+/// Punctuation and whitespace stay anchored in place in the rebuild
+/// exercise: Chinese and ASCII punctuation, fullwidth forms, quotes, dashes
+/// and brackets are never tiles. Everything else (Han characters, Latin,
+/// digits) is movable word material.
+pub fn is_sentence_fixed_char(character: char) -> bool {
+    character.is_whitespace()
+        || character.is_ascii_punctuation()
+        || matches!(
+            character,
+            '\u{00b7}'
+                | '\u{2000}'..='\u{206f}'
+                | '\u{3000}'..='\u{303f}'
+                | '\u{fe50}'..='\u{fe6f}'
+                | '\u{ff01}'..='\u{ff0f}'
+                | '\u{ff1a}'..='\u{ff20}'
+                | '\u{ff3b}'..='\u{ff40}'
+                | '\u{ff5b}'..='\u{ff65}'
+        )
+}
+
+/// One word token of a generated sentence: its text, tone-marked pinyin and
+/// the phrase (coarse) and compound (medium) group it belongs to.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SentenceWord {
+    pub text: String,
+    pub pinyin: Option<String>,
+    pub coarse: i32,
+    pub medium: i32,
+}
+
+/// The stored sentence layout: words in reading order plus the fixed
+/// punctuation/whitespace gaps around them. `gaps` has `words.len() + 1`
+/// entries; `gaps[i]` sits before `words[i]`, and the last gap trails the
+/// final word, so concatenating gaps and words rebuilds the sentence exactly.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SentenceLayout {
+    pub words: Vec<SentenceWord>,
+    pub gaps: Vec<String>,
+}
+
+/// One movable tile at a granularity, with its pinyin (a compound's pinyin
+/// is the words' pinyin joined by spaces).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SentenceTile {
+    pub text: String,
+    pub pinyin: Option<String>,
+}
+
+/// One granularity of the sentence: movable tiles in canonical order and the
+/// fixed gaps around them. `gaps.len() == tiles.len() + 1`; punctuation never
+/// appears in a tile.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SentenceLevel {
+    pub tiles: Vec<SentenceTile>,
+    pub gaps: Vec<String>,
+}
+
+impl SentenceLevel {
+    /// The sentence this level rebuilds when its tiles are placed in canonical
+    /// order: `gaps[0] + tile[0] + gaps[1] + ... + tile[n-1] + gaps[n]`.
+    pub fn reconstruct(&self) -> String {
+        let mut out = String::new();
+        for (index, tile) in self.tiles.iter().enumerate() {
+            if let Some(gap) = self.gaps.get(index) {
+                out.push_str(gap);
+            }
+            out.push_str(&tile.text);
+        }
+        if let Some(last) = self.gaps.get(self.tiles.len()) {
+            out.push_str(last);
+        }
+        out
+    }
+}
+
+/// The three granularities of one sentence. `coarse` is always present;
+/// `medium` and `fine` are `None` only for legacy rows that stored just the
+/// old phrase chunks.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SentenceLevels {
+    pub coarse: SentenceLevel,
+    pub medium: Option<SentenceLevel>,
+    pub fine: Option<SentenceLevel>,
+}
+
+fn clean_pinyin(pinyin: Option<&str>) -> Option<String> {
+    let trimmed = pinyin?.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn combine_pinyin(words: &[SentenceWord]) -> Option<String> {
+    let parts: Vec<&str> = words
+        .iter()
+        .filter_map(|word| word.pinyin.as_deref())
+        .map(str::trim)
+        .filter(|pinyin| !pinyin.is_empty())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+impl SentenceLayout {
+    /// Joins the fixed gaps and word tokens back into the original sentence.
+    pub fn reconstruct(&self) -> String {
+        let mut out = String::new();
+        for (index, word) in self.words.iter().enumerate() {
+            if let Some(gap) = self.gaps.get(index) {
+                out.push_str(gap);
+            }
+            out.push_str(&word.text);
+        }
+        if let Some(last) = self.gaps.get(self.words.len()) {
+            out.push_str(last);
+        }
+        out
+    }
+
+    /// Builds the three granularities from the word tokens. A group that
+    /// crosses a fixed punctuation gap is not a valid tile, so it returns
+    /// `None` rather than swallowing punctuation into a movable tile.
+    pub fn levels(&self) -> Option<SentenceLevels> {
+        if self.words.is_empty() || self.gaps.len() != self.words.len() + 1 {
+            return None;
+        }
+        let coarse = self.grouped_level(|word| word.coarse)?;
+        let medium = self.grouped_level(|word| word.medium)?;
+        let fine_tiles = self
+            .words
+            .iter()
+            .map(|word| SentenceTile {
+                text: word.text.clone(),
+                pinyin: clean_pinyin(word.pinyin.as_deref()),
+            })
+            .collect();
+        let fine = SentenceLevel {
+            tiles: fine_tiles,
+            gaps: self.gaps.clone(),
+        };
+        Some(SentenceLevels {
+            coarse,
+            medium: Some(medium),
+            fine: Some(fine),
+        })
+    }
+
+    fn grouped_level(&self, group_of: impl Fn(&SentenceWord) -> i32) -> Option<SentenceLevel> {
+        let mut tiles = Vec::new();
+        let mut gaps = vec![self.gaps[0].clone()];
+        let mut start = 0usize;
+        while start < self.words.len() {
+            let group = group_of(&self.words[start]);
+            let mut end = start + 1;
+            while end < self.words.len() && group_of(&self.words[end]) == group {
+                // `gaps[end]` sits between word `end - 1` and word `end`.
+                if !self.gaps[end].is_empty() {
+                    return None;
+                }
+                end += 1;
+            }
+            let text: String = self.words[start..end]
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect();
+            if text.is_empty() {
+                return None;
+            }
+            tiles.push(SentenceTile {
+                text,
+                pinyin: combine_pinyin(&self.words[start..end]),
+            });
+            gaps.push(self.gaps[end].clone());
+            start = end;
+        }
+        if tiles.is_empty() || gaps.len() != tiles.len() + 1 {
+            return None;
+        }
+        Some(SentenceLevel { tiles, gaps })
+    }
+}
+
+/// One generated sentence at all its rebuild granularities.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct ExerciseSentence {
     pub word_id: Uuid,
     pub sentence: String,
     pub translation: String,
-    pub parts: Vec<String>,
+    pub levels: SentenceLevels,
 }
 
 /// One target word's whole exercise page: its entry, the word complex and the
@@ -553,8 +744,81 @@ pub async fn store_complex(
     Ok(words)
 }
 
+/// Splits legacy `parts` (which may carry trailing punctuation) into movable
+/// coarse tiles and fixed punctuation gaps. Old rows have no word/pinyin data,
+/// so they degrade to this coarse-only level.
+fn legacy_coarse_level(sentence: &str, parts: &[String]) -> SentenceLevel {
+    let mut tiles = Vec::new();
+    let mut gaps = vec![String::new()];
+    let mut movable = String::new();
+    let flush = |movable: &mut String, tiles: &mut Vec<SentenceTile>, gaps: &mut Vec<String>| {
+        if !movable.is_empty() {
+            tiles.push(SentenceTile {
+                text: std::mem::take(movable),
+                pinyin: None,
+            });
+            gaps.push(String::new());
+        }
+    };
+    for part in parts {
+        for character in part.chars() {
+            if is_sentence_fixed_char(character) {
+                flush(&mut movable, &mut tiles, &mut gaps);
+                if let Some(last) = gaps.last_mut() {
+                    last.push(character);
+                }
+            } else {
+                movable.push(character);
+            }
+        }
+        // A legacy part is itself a phrase boundary; keep two adjacent
+        // punctuation-free parts as two tiles rather than merging them.
+        flush(&mut movable, &mut tiles, &mut gaps);
+    }
+    if tiles.is_empty() {
+        // A legacy row with no movable text still gets a valid coarse level
+        // rather than an empty exercise.
+        for character in sentence.chars() {
+            if is_sentence_fixed_char(character) {
+                if let Some(last) = gaps.last_mut() {
+                    last.push(character);
+                }
+            } else {
+                tiles.push(SentenceTile {
+                    text: character.to_string(),
+                    pinyin: None,
+                });
+                gaps.push(String::new());
+            }
+        }
+    }
+    SentenceLevel { tiles, gaps }
+}
+
+fn derive_levels(
+    sentence: &str,
+    parts: &[String],
+    layout: Option<serde_json::Value>,
+) -> SentenceLevels {
+    if let Some(value) = layout
+        && let Ok(layout) = serde_json::from_value::<SentenceLayout>(value)
+        && layout.reconstruct() == sentence
+        && let Some(levels) = layout.levels()
+    {
+        return levels;
+    }
+    SentenceLevels {
+        coarse: legacy_coarse_level(sentence, parts),
+        medium: None,
+        fine: None,
+    }
+}
+
 /// Stores one generated sentence for a target in a set, replacing an earlier
-/// one for the same target in the same set if a retry produced it.
+/// one for the same target in the same set if a retry produced it. `parts`
+/// keeps the legacy coarse column populated; `layout` carries the word tokens,
+/// pinyin, groupings and fixed punctuation gaps.
+#[allow(clippy::too_many_arguments)]
 pub async fn store_exercise_sentence(
     pool: &PgPool,
     set_id: Uuid,
@@ -562,18 +826,21 @@ pub async fn store_exercise_sentence(
     sentence: &str,
     translation: &str,
     parts: &[String],
+    layout: &SentenceLayout,
 ) -> Result<(), StoreError> {
+    let layout = serde_json::to_value(layout)?;
     sqlx::query!(
-        r#"INSERT INTO exercise_sentences (set_id, word_id, sentence, translation, parts)
-           VALUES ($1, $2, $3, $4, $5)
+        r#"INSERT INTO exercise_sentences (set_id, word_id, sentence, translation, parts, layout)
+           VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (set_id, word_id) DO UPDATE
            SET sentence = EXCLUDED.sentence, translation = EXCLUDED.translation,
-               parts = EXCLUDED.parts"#,
+               parts = EXCLUDED.parts, layout = EXCLUDED.layout"#,
         set_id,
         word_id,
         sentence,
         translation,
-        parts
+        parts,
+        layout
     )
     .execute(pool)
     .await?;
@@ -593,15 +860,23 @@ pub async fn exercise_set_view(
     let mut exercises = Vec::with_capacity(targets.len());
     for word in targets {
         let complex = complex_words(pool, set.project_id, word.id).await?;
-        let sentence = sqlx::query_as!(
-            ExerciseSentence,
-            r#"SELECT word_id, sentence, translation, parts
+        let sentence_row = sqlx::query!(
+            r#"SELECT word_id, sentence, translation, parts, layout
                FROM exercise_sentences WHERE set_id = $1 AND word_id = $2"#,
             set_id,
             word.id
         )
         .fetch_optional(pool)
         .await?;
+        let sentence = sentence_row.map(|row| {
+            let levels = derive_levels(&row.sentence, &row.parts, row.layout);
+            ExerciseSentence {
+                word_id: row.word_id,
+                sentence: row.sentence,
+                translation: row.translation,
+                levels,
+            }
+        });
         let character_rows = sqlx::query!(
             r#"SELECT position, character, pinyin, gloss, memory_aid
                FROM exercise_characters
@@ -825,4 +1100,109 @@ pub async fn project_vocabulary_words(
     .fetch_all(pool)
     .await?;
     Ok(words)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    fn word(text: &str, pinyin: &str, coarse: i32, medium: i32) -> SentenceWord {
+        SentenceWord {
+            text: text.to_owned(),
+            pinyin: Some(pinyin.to_owned()),
+            coarse,
+            medium,
+        }
+    }
+
+    #[test]
+    fn levels_keep_punctuation_fixed_and_combine_pinyin() {
+        let layout = SentenceLayout {
+            words: vec![
+                word("我", "wǒ", 0, 0),
+                word("今天", "jīntiān", 0, 1),
+                word("买", "mǎi", 0, 1),
+                word("了", "le", 0, 1),
+                word("牙膏", "yágāo", 1, 2),
+            ],
+            gaps: vec![
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                "。".to_owned(),
+            ],
+        };
+        let levels = layout.levels().unwrap();
+        assert_eq!(
+            levels
+                .coarse
+                .tiles
+                .iter()
+                .map(|tile| tile.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["我今天买了", "牙膏"]
+        );
+        assert_eq!(levels.medium.as_ref().unwrap().tiles[1].text, "今天买了");
+        assert_eq!(levels.fine.as_ref().unwrap().tiles[0].text, "我");
+        assert_eq!(
+            levels.coarse.tiles[0].pinyin.as_deref(),
+            Some("wǒ jīntiān mǎi le")
+        );
+        assert_eq!(levels.coarse.gaps, vec!["", "", "。"]);
+        assert_eq!(levels.coarse.reconstruct(), "我今天买了牙膏。");
+        assert_eq!(
+            levels.medium.as_ref().unwrap().reconstruct(),
+            "我今天买了牙膏。"
+        );
+        assert_eq!(
+            levels.fine.as_ref().unwrap().reconstruct(),
+            "我今天买了牙膏。"
+        );
+        for level in [levels.coarse, levels.medium.unwrap(), levels.fine.unwrap()] {
+            assert!(
+                level
+                    .tiles
+                    .iter()
+                    .all(|tile| !tile.text.chars().any(is_sentence_fixed_char))
+            );
+        }
+    }
+
+    #[test]
+    fn a_group_crossing_fixed_punctuation_is_not_a_valid_level() {
+        let layout = SentenceLayout {
+            words: vec![word("他", "tā", 0, 0), word("看", "kàn", 0, 0)],
+            gaps: vec!["".to_owned(), "，".to_owned(), "。".to_owned()],
+        };
+        assert!(layout.levels().is_none());
+    }
+
+    #[test]
+    fn legacy_parts_degrade_to_coarse_with_punctuation_anchored() {
+        let sentence = "他站在太空舱里，朝透明的窗外看。";
+        let parts = vec![
+            "他站在太空舱里，".to_owned(),
+            "朝透明的窗外".to_owned(),
+            "看。".to_owned(),
+        ];
+        let levels = derive_levels(sentence, &parts, None);
+        assert!(levels.medium.is_none());
+        assert!(levels.fine.is_none());
+        assert_eq!(
+            levels
+                .coarse
+                .tiles
+                .iter()
+                .map(|tile| tile.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["他站在太空舱里", "朝透明的窗外", "看"]
+        );
+        assert_eq!(levels.coarse.gaps, vec!["", "，", "", "。"]);
+        assert_eq!(levels.coarse.reconstruct(), sentence);
+        assert!(levels.coarse.tiles.iter().all(|tile| tile.pinyin.is_none()));
+    }
 }

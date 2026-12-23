@@ -674,7 +674,8 @@ button:disabled {
 }
 
 /* The script preference: three radios, boxed like the card toggles. */
-.settings .conversion {
+.settings .conversion,
+.settings .sentence-granularity-setting {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -684,10 +685,16 @@ button:disabled {
   margin: 0;
 }
 
-.settings .conversion legend {
+.settings .conversion legend,
+.settings .sentence-granularity-setting legend {
   padding: 0 0.25rem;
   font-size: 0.9rem;
   color: var(--muted);
+}
+
+.settings .sentence-granularity-setting .hint {
+  display: inline;
+  text-align: left;
 }
 
 .settings h2 {
@@ -1157,9 +1164,28 @@ button:disabled {
   font-size: 0.9rem;
 }
 
+.sentence-granularity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.5rem;
+}
+
+.granularity-option {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.granularity-option.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .sentence-built {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem;
   min-height: 2.6rem;
   padding: 0.4rem;
@@ -1168,9 +1194,24 @@ button:disabled {
   border-radius: 0.5rem;
 }
 
+.sentence-fixed {
+  color: var(--muted);
+  font-size: 1.05rem;
+  user-select: none;
+}
+
+.sentence-slot.empty {
+  min-width: 1.9rem;
+  min-height: 2rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.6rem;
+  opacity: 0.75;
+}
+
 .sentence-tray {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 0.35rem;
   margin: 0.5rem 0;
 }
@@ -1183,6 +1224,42 @@ button:disabled {
 .sentence-tile.placed {
   background: var(--line);
   border-color: transparent;
+}
+
+.sentence-tile-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.sentence-tile-wrap .sentence-tile {
+  width: 100%;
+}
+
+/* Pinyin tooltip above the hovered or keyboard-focused tile. Constraining it
+   to the tile's own width keeps it inside phone viewports at both edges. */
+.sentence-tile-tooltip {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 0.4rem);
+  z-index: 10;
+  padding: 0.2rem 0.35rem;
+  border-radius: 0.35rem;
+  background: #1f2937;
+  color: #f9fafb;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+
+.sentence-tile-wrap:hover .sentence-tile-tooltip,
+.sentence-tile-wrap:focus-within .sentence-tile-tooltip {
+  display: block;
 }
 
 .message {

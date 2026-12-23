@@ -478,13 +478,37 @@ pub struct ExerciseCharacter {
     pub components: Vec<CharacterComponent>,
 }
 
+/// One movable tile at a granularity, with its pinyin when known.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct SentenceTile {
+    pub text: String,
+    pub pinyin: Option<String>,
+}
+
+/// One granularity of a sentence: movable tiles in canonical order and the
+/// fixed punctuation gaps before, between and after them.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct SentenceLevel {
+    pub tiles: Vec<SentenceTile>,
+    pub gaps: Vec<String>,
+}
+
+/// The three granularities available for one sentence. Legacy rows only have
+/// the coarse level.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct SentenceLevels {
+    pub coarse: SentenceLevel,
+    pub medium: Option<SentenceLevel>,
+    pub fine: Option<SentenceLevel>,
+}
+
 /// One generated sentence and its shuffle tiles.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct ExerciseSentence {
     pub word_id: String,
     pub sentence: String,
     pub translation: String,
-    pub parts: Vec<String>,
+    pub levels: SentenceLevels,
 }
 
 /// One target word's whole exercise page.

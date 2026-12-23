@@ -21,8 +21,10 @@ sqlx = { workspace = true, features = [
   "migrate",
   "uuid",
   "chrono",
+  "json",
 ] }
 serde = { workspace = true, features = ["derive", "std"] }
+serde_json = { workspace = true }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt"] }
