@@ -988,23 +988,34 @@ button:disabled {
 
 .exercise-word-choice {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
   min-width: 0;
-  padding: 0.6rem;
   border: 1px solid var(--line);
   border-radius: 0.6rem;
 }
 
 .exercise-word-choice label {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.6rem;
+  cursor: pointer;
+}
+
+.exercise-word-line,
+.exercise-word-meta {
+  display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.4rem;
-  flex: 1 1 100%;
   min-width: 0;
-  cursor: pointer;
+}
+
+.exercise-word-meta {
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .exercise-hanzi {

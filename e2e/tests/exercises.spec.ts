@@ -156,6 +156,11 @@ test("hard words order by failure, show rating squares, and build a set", async 
   await expect(first).toContainText("牙膏");
   await expect(first.locator(".rating-square.again")).toHaveCount(3);
   await expect(first.locator(".rating-square.hard")).toHaveCount(1);
+  // The whole card is the label: clicking its meta line toggles the word.
+  await first.locator(".exercise-word-meta").click();
+  await expect(first.locator("input")).toBeChecked();
+  await first.locator(".exercise-word-meta").click();
+  await expect(first.locator("input")).not.toBeChecked();
   await page.screenshot({
     path: `${OUT}/exercises-picker-phone.png`,
     fullPage: true,

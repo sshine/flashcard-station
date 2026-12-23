@@ -424,6 +424,7 @@ pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> i
                                         let hanzi = word.hanzi.clone();
                                         let pinyin = word.pinyin.clone().unwrap_or_default();
                                         let gloss = word.gloss.clone().unwrap_or_default();
+                                        let select_label = format!("Select {hanzi}");
                                         let failure =
                                             format!("{:.0}% failed", word.failure_rate * 100.0);
                                         let reviews = format!("{} reviews", word.review_count);
@@ -431,32 +432,37 @@ pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> i
                                         view! {
                                             <li class="exercise-word-choice">
                                                 <label>
-                                                    <input
-                                                        type="checkbox"
-                                                        prop:checked=move || {
-                                                            selected.get().contains(&id_for_checked)
-                                                        }
-                                                        on:change=move |ev| {
-                                                            let checked = event_target_checked(&ev);
-                                                            let id = id_for_change.clone();
-                                                            set_selected
-                                                                .update(|set| {
-                                                                    if checked {
-                                                                        set.insert(id);
-                                                                    } else {
-                                                                        set.remove(&id);
-                                                                    }
-                                                                });
-                                                        }
-                                                    />
-                                                    <span class="exercise-hanzi">{hanzi}</span>
-                                                    <span class="exercise-pinyin">{pinyin}</span>
-                                                    <span class="exercise-gloss">{gloss}</span>
+                                                    <span class="exercise-word-line">
+                                                        <input
+                                                            type="checkbox"
+                                                            aria-label=select_label
+                                                            prop:checked=move || {
+                                                                selected.get().contains(&id_for_checked)
+                                                            }
+                                                            on:change=move |ev| {
+                                                                let checked = event_target_checked(&ev);
+                                                                let id = id_for_change.clone();
+                                                                set_selected
+                                                                    .update(|set| {
+                                                                        if checked {
+                                                                            set.insert(id);
+                                                                        } else {
+                                                                            set.remove(&id);
+                                                                        }
+                                                                    });
+                                                            }
+                                                        />
+                                                        <span class="exercise-hanzi">{hanzi}</span>
+                                                        <span class="exercise-pinyin">{pinyin}</span>
+                                                        <span class="exercise-gloss">{gloss}</span>
+                                                    </span>
+                                                    <span class="exercise-word-meta">
+                                                        <span class="rating-squares">{squares}</span>
+                                                        <span class="exercise-failure">
+                                                            {format!("{failure} · {reviews}")}
+                                                        </span>
+                                                    </span>
                                                 </label>
-                                                <span class="rating-squares">{squares}</span>
-                                                <span class="exercise-failure">
-                                                    {format!("{failure} · {reviews}")}
-                                                </span>
                                             </li>
                                         }
                                     })
