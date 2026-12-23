@@ -318,8 +318,8 @@ pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> i
                 <p class="hint">
                     "Words with at least one rating, hardest first. Squares are your latest \
                      ratings, newest first: red Again, amber Hard, green Good, blue Easy. \
-                     The checkboxes above the list pick every word with that rating among \
-                     those latest squares."
+                     The checkboxes above the list pick every word whose most recent \
+                     assessment is that rating."
                 </p>
                 <p class="error">{move || error.get()}</p>
                 {move || match words.get() {
@@ -409,7 +409,7 @@ pub fn GenerateExercises(project: Project, set_screen: WriteSignal<Screen>) -> i
                             <div
                                 class="exercise-tier-picker"
                                 role="group"
-                                aria-label="Select all words by recent rating"
+                                aria-label="Select all words by latest rating"
                             >
                                 <span class="tier-picker-label">"Select all:"</span>
                                 {tier_picker}
@@ -524,11 +524,11 @@ fn tier_label(rating: i16) -> &'static str {
     }
 }
 
-/// The project words whose recent rating squares include this rating.
+/// The project words whose most recent assessment is this rating.
 fn tier_word_ids(words: &[ExerciseWord], rating: i16) -> HashSet<String> {
     words
         .iter()
-        .filter(|word| word.recent_ratings.contains(&rating))
+        .filter(|word| word.recent_ratings.first() == Some(&rating))
         .map(|word| word.word_id.clone())
         .collect()
 }

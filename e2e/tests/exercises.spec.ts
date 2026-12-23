@@ -181,9 +181,9 @@ test("hard words order by failure, show rating squares, and build a set", async 
   });
   await page.setViewportSize({ width: 390, height: 844 });
 
-  // The top checkboxes select every word with that rating among the recent
-  // squares. Toothpaste has both Again and Hard; deselecting Again must keep
-  // it while Hard is still selected.
+  // The top checkboxes classify each word by its most recent assessment.
+  // Toothpaste's latest is Hard despite earlier Again squares, so Failed is
+  // empty; Hard selects toothpaste and Okay selects toothbrush.
   const failed = page.getByRole("checkbox", { name: "Failed" });
   const hard = page.getByRole("checkbox", { name: "Hard" });
   const okay = page.getByRole("checkbox", { name: "Okay" });
@@ -191,23 +191,20 @@ test("hard words order by failure, show rating squares, and build a set", async 
   const toothpasteBox = page.locator(".exercise-word-choice").nth(0).locator("input");
   const toothbrushBox = page.locator(".exercise-word-choice").nth(1).locator("input");
   await expect(easy).toBeDisabled();
-  await failed.check();
+  await expect(failed).toBeDisabled();
+  await hard.check();
   await expect(toothpasteBox).toBeChecked();
   await expect(toothbrushBox).not.toBeChecked();
   await expect(
     page.getByRole("button", { name: /Generate exercises \(1 words?\)/ }),
   ).toBeEnabled();
-  await hard.check();
-  await failed.uncheck();
-  await expect(toothpasteBox).toBeChecked();
-  await expect(hard).toBeChecked();
   await hard.uncheck();
   await expect(toothpasteBox).not.toBeChecked();
   await expect(page.getByRole("button", { name: "Generate exercises" })).toBeDisabled();
   await okay.check();
   await expect(toothbrushBox).toBeChecked();
   await expect(toothpasteBox).not.toBeChecked();
-  await failed.check();
+  await hard.check();
   await expect(toothpasteBox).toBeChecked();
   await expect(toothbrushBox).toBeChecked();
 

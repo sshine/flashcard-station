@@ -76,8 +76,8 @@ test("the real generator builds an exercise page for hard words", async ({
     await page.getByRole("button", { name: "Generate more exercises" }).click();
     await expect(page.locator(".exercise-word-choice").first()).toBeVisible();
 
-    // The mass selectors are additive: 牙膏 is both Failed and Hard, so
-    // deselecting Failed while Hard remains selected keeps it checked.
+    // The mass selectors classify by most recent assessment: 牙膏's latest is
+    // Hard (its earlier Again no longer counts), and 牙刷's latest is Good.
     const failed = page.getByRole("checkbox", { name: "Failed" });
     const hard = page.getByRole("checkbox", { name: "Hard" });
     const okay = page.getByRole("checkbox", { name: "Okay" });
@@ -87,15 +87,13 @@ test("the real generator builds an exercise page for hard words", async ({
     const toothbrushRow = page
       .locator(".exercise-word-choice")
       .filter({ hasText: "牙刷" });
-    await failed.check();
+    await expect(failed).toBeDisabled();
+    await hard.check();
     await expect(toothpasteRow.locator("input")).toBeChecked();
     await expect(toothbrushRow.locator("input")).not.toBeChecked();
-    await hard.check();
-    await failed.uncheck();
-    await expect(toothpasteRow.locator("input")).toBeChecked();
-    await expect(hard).toBeChecked();
     await okay.check();
     await expect(toothbrushRow.locator("input")).toBeChecked();
+    await expect(toothpasteRow.locator("input")).toBeChecked();
 
     await page.getByRole("button", { name: /Generate exercises/ }).click();
     await expect(page).toHaveURL(/#exercises\/set\//);
