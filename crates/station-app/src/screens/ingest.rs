@@ -11,6 +11,7 @@ use leptos::prelude::*;
 
 use crate::api::{self, Job, JobEntry, Project};
 use crate::app::Screen;
+use crate::progress::{ProgressStep, ProgressTimeline, fmt_ms, parse_ms, use_now_ms};
 use crate::screens::Header;
 use crate::settings::Settings;
 use crate::timer::sleep_ms;
@@ -39,7 +40,7 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     let (error, set_error) = signal(String::new());
     // A clock for the running step's timer; the finished steps read their
     // wall times off the job row instead.
-    let (now_ms, set_now) = signal(js_sys::Date::now());
+    let now_ms = use_now_ms();
     let (verb, set_verb) = signal(VERBS[0]);
     // One poll loop per job; a newer job retires the older loop.
     let (run, set_run) = signal(0u64);
@@ -73,7 +74,6 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
     let follow = move |id: String| {
         set_run.update(|value| *value += 1);
         let this_run = run.get_untracked();
-        set_now.set(js_sys::Date::now());
         let verbs = shuffled_verbs();
         set_verb.set(verbs[0]);
         leptos::task::spawn_local(async move {
@@ -109,7 +109,6 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                 if run.get_untracked() != this_run {
                     break;
                 }
-                set_now.set(js_sys::Date::now());
                 if seconds.is_multiple_of(4) {
                     set_verb.set(verbs[(seconds / 4) as usize % verbs.len()]);
                 }
@@ -356,34 +355,7 @@ pub fn Paste(set_screen: WriteSignal<Screen>, settings: ReadSignal<Settings>) ->
                     if steps.is_empty() && total.is_none() {
                         return None;
                     }
-                    Some(view! {
-                        <ol class="log">
-                            {steps
-                                .into_iter()
-                                .map(|step| {
-                                    if step.active {
-                                        view! {
-                                            <li class="active">
-                                                <span class="spinner"></span>
-                                                {step.text}
-                                                <span class="took">{step.took}</span>
-                                            </li>
-                                        }
-                                            .into_any()
-                                    } else {
-                                        view! {
-                                            <li class="phase">
-                                                {step.text}
-                                                <span class="took">{step.took}</span>
-                                            </li>
-                                        }
-                                            .into_any()
-                                    }
-                                })
-                                .collect::<Vec<_>>()}
-                        </ol>
-                        {total.map(|total| view! { <p class="report">{total}</p> })}
-                    })
+                    Some(view! { <ProgressTimeline steps total /> })
                 }}
 
                 // The newest loads across every project: a finished paste
@@ -480,54 +452,18 @@ fn shuffled_verbs() -> Vec<&'static str> {
     verbs
 }
 
-/// One line of the paste timeline: the step, the wall time it took, and
-/// whether it is the one running now.
-struct Step {
-    text: String,
-    took: String,
-    active: bool,
-}
-
-/// A timestamp from the job row as browser milliseconds; absent or invalid
-/// stamps parse to nothing.
-fn parse_ms(stamp: &Option<String>) -> Option<f64> {
-    stamp
-        .as_ref()
-        .map(|text| js_sys::Date::parse(text))
-        .filter(|ms| !ms.is_nan())
-}
-
-/// A duration the way a person reads it: sub-second tenths, whole seconds,
-/// then minutes and hours.
-fn fmt_ms(ms: f64) -> String {
-    let seconds = (ms / 1000.0).max(0.0);
-    if seconds < 1.0 {
-        format!("{seconds:.1}s")
-    } else if seconds < 60.0 {
-        format!("{seconds:.0}s")
-    } else if seconds < 3600.0 {
-        let minutes = (seconds / 60.0).floor();
-        format!("{minutes:.0}m {:.0}s", seconds - minutes * 60.0)
-    } else {
-        let hours = (seconds / 3600.0).floor();
-        let minutes = ((seconds - hours * 3600.0) / 60.0).floor();
-        format!("{hours:.0}h {minutes:.0}m")
-    }
-}
-
 /// The paste as a timeline: finished steps with their times, then — while the
 /// job runs — the current step as the rolling verb with a live timer, and
 /// when it is done the total.
-fn timeline(job: &Job, now_ms: f64, verb: &str) -> (Vec<Step>, Option<String>) {
+fn timeline(job: &Job, now_ms: f64, verb: &str) -> (Vec<ProgressStep>, Option<String>) {
     let start = parse_ms(&job.started_at);
     let mut steps = Vec::new();
 
     if let (Some(start), Some(sliced)) = (start, parse_ms(&job.sliced_at)) {
-        steps.push(Step {
-            text: "Separating words…".to_owned(),
-            took: fmt_ms(sliced - start),
-            active: false,
-        });
+        steps.push(ProgressStep::done(
+            "Separating words…",
+            fmt_ms(sliced - start),
+        ));
     }
     if let (Some(sliced), Some(indexed), Some(sentences), Some(words)) = (
         parse_ms(&job.sliced_at),
@@ -535,19 +471,17 @@ fn timeline(job: &Job, now_ms: f64, verb: &str) -> (Vec<Step>, Option<String>) {
         job.sentences,
         job.words,
     ) {
-        steps.push(Step {
-            text: format!("Indexing {sentences} sentences, {words} words…"),
-            took: fmt_ms(indexed - sliced),
-            active: false,
-        });
+        steps.push(ProgressStep::done(
+            format!("Indexing {sentences} sentences, {words} words…"),
+            fmt_ms(indexed - sliced),
+        ));
     }
     if let (Some(indexed), Some(enriched)) = (parse_ms(&job.indexed_at), parse_ms(&job.enriched_at))
     {
-        steps.push(Step {
-            text: format!("Looking up {} dictionary entries…", job.enriched),
-            took: fmt_ms(enriched - indexed),
-            active: false,
-        });
+        steps.push(ProgressStep::done(
+            format!("Looking up {} dictionary entries…", job.enriched),
+            fmt_ms(enriched - indexed),
+        ));
     }
 
     if matches!(job.status.as_str(), "queued" | "running") {
@@ -555,11 +489,10 @@ fn timeline(job: &Job, now_ms: f64, verb: &str) -> (Vec<Step>, Option<String>) {
             .or_else(|| parse_ms(&job.sliced_at))
             .or(start)
             .unwrap_or(now_ms);
-        steps.push(Step {
-            text: format!("{verb}…"),
-            took: fmt_ms(now_ms - phase_start),
-            active: true,
-        });
+        steps.push(ProgressStep::active(
+            format!("{verb}…"),
+            fmt_ms(now_ms - phase_start),
+        ));
     }
 
     let total = if job.status == "done" {

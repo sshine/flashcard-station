@@ -238,61 +238,66 @@ pub async fn generate_set(
 
     station_store::exercise_set_phase(pool, set_id, "complex").await?;
     for target in &targets {
-        match complex_words(pool, project_id, target.id).await {
-            Ok(existing) if existing.len() >= MIN_COMPLEX => continue,
-            Ok(_) => {}
-            Err(err) => {
-                tracing::warn!(%err, word = %target.hanzi, "could not read a word complex");
-                continue;
-            }
-        }
-        let mut candidates = project_complex_candidates(&target.hanzi, &project_words);
-        if candidates.len() < MIN_COMPLEX {
-            let user = format!(
-                "{}\nMeaning: {}",
-                target.hanzi,
-                target.gloss.as_deref().unwrap_or("(unknown)")
-            );
-            match llm.ask(prompts::WORD_COMPLEX, &user).await {
-                Ok(reply) => match parse_complex_reply(&target.hanzi, &reply) {
-                    Ok(more) => {
-                        for candidate in more {
-                            if !candidates.iter().any(|c| {
-                                station_store::lookup_key(&c.hanzi)
-                                    == station_store::lookup_key(&candidate.hanzi)
-                            }) {
-                                candidates.push(candidate);
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        tracing::warn!(%err, word = %target.hanzi, "the word complex reply did not parse");
-                    }
-                },
+        'target: {
+            match complex_words(pool, project_id, target.id).await {
+                Ok(existing) if existing.len() >= MIN_COMPLEX => break 'target,
+                Ok(_) => {}
                 Err(err) => {
-                    tracing::warn!(%err, word = %target.hanzi, "the word complex prompt failed");
+                    tracing::warn!(%err, word = %target.hanzi, "could not read a word complex");
+                    break 'target;
                 }
             }
-        }
-        candidates.truncate(MAX_COMPLEX);
-        if candidates.is_empty() {
-            continue;
-        }
-        let words = match store_complex(pool, owner_id, project_id, target.id, &candidates).await {
-            Ok(words) => words,
-            Err(err) => {
-                tracing::warn!(%err, word = %target.hanzi, "could not store a word complex");
-                continue;
+            let mut candidates = project_complex_candidates(&target.hanzi, &project_words);
+            if candidates.len() < MIN_COMPLEX {
+                let user = format!(
+                    "{}\nMeaning: {}",
+                    target.hanzi,
+                    target.gloss.as_deref().unwrap_or("(unknown)")
+                );
+                match llm.ask(prompts::WORD_COMPLEX, &user).await {
+                    Ok(reply) => match parse_complex_reply(&target.hanzi, &reply) {
+                        Ok(more) => {
+                            for candidate in more {
+                                if !candidates.iter().any(|c| {
+                                    station_store::lookup_key(&c.hanzi)
+                                        == station_store::lookup_key(&candidate.hanzi)
+                                }) {
+                                    candidates.push(candidate);
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!(%err, word = %target.hanzi, "the word complex reply did not parse");
+                        }
+                    },
+                    Err(err) => {
+                        tracing::warn!(%err, word = %target.hanzi, "the word complex prompt failed");
+                    }
+                }
             }
-        };
-        report.complexes_generated += 1;
-        report.auxiliary_words += words.len();
-        // Dictionary entries for the auxiliary words: the shared cache first,
-        // only then the model. Failure leaves the words in the complex with
-        // their entries missing rather than failing the set.
-        if let Err(err) = enrich_words(llm, pool, owner_id).await {
-            tracing::warn!(%err, word = %target.hanzi, "auxiliary word enrichment failed");
+            candidates.truncate(MAX_COMPLEX);
+            if candidates.is_empty() {
+                break 'target;
+            }
+            let words = match store_complex(pool, owner_id, project_id, target.id, &candidates)
+                .await
+            {
+                Ok(words) => words,
+                Err(err) => {
+                    tracing::warn!(%err, word = %target.hanzi, "could not store a word complex");
+                    break 'target;
+                }
+            };
+            report.complexes_generated += 1;
+            report.auxiliary_words += words.len();
+            // Dictionary entries for the auxiliary words: the shared cache first,
+            // only then the model. Failure leaves the words in the complex with
+            // their entries missing rather than failing the set.
+            if let Err(err) = enrich_words(llm, pool, owner_id).await {
+                tracing::warn!(%err, word = %target.hanzi, "auxiliary word enrichment failed");
+            }
         }
+        station_store::exercise_set_word_done(pool, set_id).await?;
     }
 
     station_store::exercise_set_phase(pool, set_id, "breakdown").await?;
@@ -303,38 +308,42 @@ pub async fn generate_set(
                 tracing::warn!(%err, word = %target.hanzi, "could not write the character breakdown");
             }
         }
+        station_store::exercise_set_word_done(pool, set_id).await?;
     }
 
     station_store::exercise_set_phase(pool, set_id, "sentences").await?;
     for target in &targets {
-        let complex = complex_words(pool, project_id, target.id)
+        'target: {
+            let complex = complex_words(pool, project_id, target.id)
+                .await
+                .unwrap_or_default();
+            let sentence = match write_sentence(llm, target, &complex, &known).await {
+                Ok(Some(sentence)) => sentence,
+                Ok(None) => {
+                    tracing::warn!(word = %target.hanzi, "the sentence reply lacked the target word");
+                    break 'target;
+                }
+                Err(err) => {
+                    tracing::warn!(%err, word = %target.hanzi, "the sentence prompt failed");
+                    break 'target;
+                }
+            };
+            if let Err(err) = store_exercise_sentence(
+                pool,
+                set_id,
+                target.id,
+                &sentence.sentence,
+                &sentence.translation,
+                &sentence.parts,
+            )
             .await
-            .unwrap_or_default();
-        let sentence = match write_sentence(llm, target, &complex, &known).await {
-            Ok(Some(sentence)) => sentence,
-            Ok(None) => {
-                tracing::warn!(word = %target.hanzi, "the sentence reply lacked the target word");
-                continue;
+            {
+                tracing::warn!(%err, word = %target.hanzi, "could not store an exercise sentence");
+                break 'target;
             }
-            Err(err) => {
-                tracing::warn!(%err, word = %target.hanzi, "the sentence prompt failed");
-                continue;
-            }
-        };
-        if let Err(err) = store_exercise_sentence(
-            pool,
-            set_id,
-            target.id,
-            &sentence.sentence,
-            &sentence.translation,
-            &sentence.parts,
-        )
-        .await
-        {
-            tracing::warn!(%err, word = %target.hanzi, "could not store an exercise sentence");
-            continue;
+            report.sentences_generated += 1;
         }
-        report.sentences_generated += 1;
+        station_store::exercise_set_word_done(pool, set_id).await?;
     }
     Ok(report)
 }

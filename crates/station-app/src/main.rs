@@ -2,6 +2,7 @@
 
 mod api;
 mod app;
+mod progress;
 mod screens;
 mod settings;
 mod timer;

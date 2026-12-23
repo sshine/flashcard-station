@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exercise_sets\n           SET status = 'done', phase = 'done', note = $2, error = NULL,\n               sentences_at = CASE WHEN phase = 'sentences' THEN now() ELSE sentences_at END,\n               updated_at = now(), finished_at = now()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d9b5fb07ae7472f72e642ddf8d3923ee18d54b9151189457c4b3671496d4391"
+}

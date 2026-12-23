@@ -61,6 +61,46 @@ async function review(
   expect(response.ok()).toBeTruthy();
 }
 
+function makeSet(
+  projectId: string,
+  overrides: Partial<{
+    id: string;
+    status: string;
+    phase: string;
+    phase_done: number;
+    note: string | null;
+    error: string | null;
+    created_at: string;
+    started_at: string | null;
+    complex_at: string | null;
+    breakdown_at: string | null;
+    sentences_at: string | null;
+    updated_at: string;
+    finished_at: string | null;
+    word_count: number;
+  }> = {},
+) {
+  const now = new Date().toISOString();
+  return {
+    id: "00000000-0000-0000-0000-000000000001",
+    project_id: projectId,
+    status: "queued",
+    phase: "queued",
+    phase_done: 0,
+    note: null,
+    error: null,
+    created_at: now,
+    started_at: null,
+    complex_at: null,
+    breakdown_at: null,
+    sentences_at: null,
+    updated_at: now,
+    finished_at: null,
+    word_count: 20,
+    ...overrides,
+  };
+}
+
 test("hard words order by failure, show rating squares, and build a set", async ({
   page,
   context,
@@ -196,6 +236,7 @@ test("hard words order by failure, show rating squares, and build a set", async 
   }
   await page.getByRole("button", { name: /Generate exercises/ }).click();
   await expect(page).toHaveURL(/#exercises\/set\//);
+  await expect(page.locator(".log .active .spinner")).toBeVisible();
   await expect(page.locator(".exercise-card").first()).toBeVisible({
     timeout: 60_000,
   });
@@ -237,4 +278,227 @@ test("hard words order by failure, show rating squares, and build a set", async 
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("exercise generation shows the shared timeline, live progress and final cards", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const project = await newProject(context, "Timeline");
+  await paste(context, project.id, "我买牙膏和牙刷。");
+
+  const dictionary = (await (
+    await context.request.get(`${BASE}/api/projects/${project.id}/dictionary`)
+  ).json()) as { words: { word_id: string; hanzi: string }[] };
+  const toothpaste = dictionary.words.find((word) => word.hanzi === "牙膏")!;
+  const toothbrush = dictionary.words.find((word) => word.hanzi === "牙刷")!;
+  await review(context, project.id, toothpaste.word_id, "again");
+  await review(context, project.id, toothbrush.word_id, "good");
+
+  const base = Date.now();
+  const running = (phaseDone: number) =>
+    makeSet(project.id, {
+      status: "running",
+      phase: "sentences",
+      phase_done: phaseDone,
+      word_count: 20,
+      created_at: new Date(base - 25_000).toISOString(),
+      started_at: new Date(base - 20_000).toISOString(),
+      complex_at: new Date(base - 12_000).toISOString(),
+      breakdown_at: new Date(base - 4_000).toISOString(),
+      updated_at: new Date(base).toISOString(),
+    });
+
+  let stage: "running" | "done" = "running";
+  let phaseDone = 7;
+  let firstGet = true;
+  let releaseGet!: () => void;
+  const getGate = new Promise<void>((resolve) => {
+    releaseGet = resolve;
+  });
+
+  await page.route("**/api/exercise-sets/*", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const id = route.request().url().split("/").pop()!;
+    if (firstGet) {
+      firstGet = false;
+      await getGate;
+    }
+    if (stage === "running") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...running(phaseDone), id, exercises: [] }),
+      });
+      return;
+    }
+    const done = makeSet(project.id, {
+      id,
+      status: "done",
+      phase: "done",
+      phase_done: 20,
+      word_count: 20,
+      note: "Exercises for 20 words: 20 new word complexes, 20 sentences, 20 character breakdowns, 40 auxiliary words.",
+      created_at: new Date(base - 25_000).toISOString(),
+      started_at: new Date(base - 20_000).toISOString(),
+      complex_at: new Date(base - 12_000).toISOString(),
+      breakdown_at: new Date(base - 4_000).toISOString(),
+      sentences_at: new Date(base - 1_000).toISOString(),
+      updated_at: new Date(base).toISOString(),
+      finished_at: new Date(base).toISOString(),
+    });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...done,
+        exercises: [
+          {
+            word_id: toothpaste.word_id,
+            hanzi: "牙膏",
+            pinyin: "yágāo",
+            gloss: "toothpaste",
+            char_class: "noun",
+            hsk_level: 1,
+            complex: [],
+            characters: [],
+            sentence: null,
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/app#exercises");
+  await expect(page.locator(".picker .project").first()).toBeVisible();
+  await page.locator(".picker .project", { hasText: "Timeline" }).click();
+  await page.getByRole("button", { name: "Generate more exercises" }).click();
+  await expect(page.locator(".exercise-word-choice").first()).toBeVisible();
+  for (const box of await page.locator(".exercise-word-choice input").all()) {
+    await box.check();
+  }
+  await expect(
+    page.getByRole("button", { name: /Generate exercises \(2 words\)/ }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: /Generate exercises/ }).click();
+  await expect(page).toHaveURL(/#exercises\/set\//);
+
+  // The POST response seeds the page before the first GET answers.
+  const active = page.locator(".log .active");
+  await expect(active).toBeVisible();
+  await expect(active.locator(".spinner")).toBeVisible();
+  await expect(active).toContainText("Waiting in queue — 0 of 2 words…");
+  releaseGet();
+
+  await expect(active).toContainText("Writing sentences — 7 of 20 words…");
+  await expect(active.locator(".spinner")).toBeVisible();
+  const completed = page.locator(".log li.phase");
+  await expect(completed).toHaveCount(2);
+  await expect(completed.nth(0)).toContainText("Finding word complexes");
+  await expect(completed.nth(1)).toContainText("Breaking down characters");
+  for (let index = 0; index < 2; index += 1) {
+    await expect(completed.nth(index).locator(".took")).not.toBeEmpty();
+  }
+  const timer = active.locator(".took");
+  const firstTick = await timer.textContent();
+  await expect(timer).not.toHaveText(firstTick ?? "", { timeout: 5_000 });
+  await page.screenshot({
+    path: `${OUT}/exercises-generation-running-phone.png`,
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({
+    path: `${OUT}/exercises-generation-running-desktop.png`,
+    fullPage: true,
+  });
+  const runningOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(runningOverflow).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // A reload rejoins the same set by id and picks up the newer snapshot.
+  phaseDone = 12;
+  await page.reload();
+  await expect(page.locator(".log .active")).toContainText(
+    "Writing sentences — 12 of 20 words…",
+  );
+  await expect(page.locator(".log .active .spinner")).toBeVisible();
+  await expect(page.locator(".log li.phase")).toHaveCount(2);
+
+  // When the set finishes, the timeline keeps its steps, adds the total, and
+  // the existing exercise cards appear.
+  stage = "done";
+  await expect(page.locator(".log .active")).toHaveCount(0, { timeout: 5_000 });
+  await expect(page.locator(".log li.phase")).toHaveCount(3);
+  for (let index = 0; index < 3; index += 1) {
+    await expect(page.locator(".log li.phase").nth(index).locator(".took")).not.toBeEmpty();
+  }
+  await expect(page.locator(".report")).toContainText("Finished in");
+  await expect(page.getByText("Exercises for 20 words:")).toBeVisible();
+  const card = page.locator(".exercise-card").first();
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("牙膏");
+  await page.screenshot({
+    path: `${OUT}/exercises-generation-done-phone.png`,
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({
+    path: `${OUT}/exercises-generation-done-desktop.png`,
+    fullPage: true,
+  });
+  const doneOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(doneOverflow).toBeLessThanOrEqual(0);
+});
+
+test("the project exercise list refreshes a running set's phase and count", async ({
+  page,
+  context,
+}) => {
+  const project = await newProject(context, "Status");
+  const base = Date.now();
+  let current = makeSet(project.id, {
+    status: "running",
+    phase: "complex",
+    phase_done: 3,
+    word_count: 20,
+    created_at: new Date(base - 10_000).toISOString(),
+    started_at: new Date(base - 5_000).toISOString(),
+  });
+  await page.route(`**/api/projects/${project.id}/exercise-sets`, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([current]),
+    });
+  });
+  await page.goto(`/app#exercises/${project.id}`);
+  const status = page.locator(".exercise-set-status");
+  await expect(status).toContainText("Finding word complexes — 3 of 20 words…");
+
+  current = { ...current, phase: "sentences", phase_done: 7 };
+  await expect(status).toContainText("Writing sentences — 7 of 20 words…", {
+    timeout: 5_000,
+  });
+
+  current = {
+    ...current,
+    status: "done",
+    phase: "done",
+    phase_done: 20,
+    note: "Exercises are ready.",
+  };
+  await expect(status).toContainText("Ready", { timeout: 5_000 });
 });

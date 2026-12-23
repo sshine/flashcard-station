@@ -39,9 +39,16 @@ pub struct ExerciseSet {
     pub project_id: Uuid,
     pub status: String,
     pub phase: String,
+    /// Words processed in the current phase; `word_count` is the total.
+    pub phase_done: i32,
     pub note: Option<String>,
     pub error: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// Claimed, and each phase's end: the exercise timeline's wall times.
+    pub started_at: Option<DateTime<Utc>>,
+    pub complex_at: Option<DateTime<Utc>>,
+    pub breakdown_at: Option<DateTime<Utc>>,
+    pub sentences_at: Option<DateTime<Utc>>,
     pub updated_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
     pub word_count: i64,
@@ -213,7 +220,8 @@ pub async fn enqueue_exercise_set(
         ExerciseSet,
         r#"INSERT INTO exercise_sets (owner_id, project_id)
            VALUES ($1, $2)
-           RETURNING id, project_id, status, phase, note, error, created_at, updated_at,
+           RETURNING id, project_id, status, phase, phase_done, note, error, created_at,
+                     started_at, complex_at, breakdown_at, sentences_at, updated_at,
                      finished_at, 0::bigint AS "word_count!""#,
         owner_id,
         project_id
@@ -246,8 +254,9 @@ pub async fn exercise_sets(
     crate::ensure_project(pool, owner_id, project_id).await?;
     let sets = sqlx::query_as!(
         ExerciseSet,
-        r#"SELECT s.id, s.project_id, s.status, s.phase, s.note, s.error,
-                  s.created_at, s.updated_at, s.finished_at,
+        r#"SELECT s.id, s.project_id, s.status, s.phase, s.phase_done, s.note, s.error,
+                  s.created_at, s.started_at, s.complex_at, s.breakdown_at, s.sentences_at,
+                  s.updated_at, s.finished_at,
                   (SELECT COUNT(*) FROM exercise_set_words sw WHERE sw.set_id = s.id) AS "word_count!"
            FROM exercise_sets s
            JOIN projects p ON p.id = s.project_id
@@ -269,8 +278,9 @@ pub async fn exercise_set(
 ) -> Result<Option<ExerciseSet>, StoreError> {
     let set = sqlx::query_as!(
         ExerciseSet,
-        r#"SELECT s.id, s.project_id, s.status, s.phase, s.note, s.error,
-                  s.created_at, s.updated_at, s.finished_at,
+        r#"SELECT s.id, s.project_id, s.status, s.phase, s.phase_done, s.note, s.error,
+                  s.created_at, s.started_at, s.complex_at, s.breakdown_at, s.sentences_at,
+                  s.updated_at, s.finished_at,
                   (SELECT COUNT(*) FROM exercise_set_words sw WHERE sw.set_id = s.id) AS "word_count!"
            FROM exercise_sets s
            JOIN projects p ON p.id = s.project_id
@@ -284,11 +294,14 @@ pub async fn exercise_set(
 }
 
 /// Puts interrupted exercise sets back on the queue: a restart delays an
-/// exercise page, it does not lose the set.
+/// exercise page, it does not lose the set. Stale timing and progress are
+/// cleared so the rerun starts from a clean queued row.
 pub async fn recover_exercise_sets(pool: &PgPool) -> Result<u64, StoreError> {
     let result = sqlx::query!(
         r#"UPDATE exercise_sets
-           SET status = 'queued', phase = 'queued', updated_at = now()
+           SET status = 'queued', phase = 'queued', phase_done = 0,
+               started_at = NULL, complex_at = NULL, breakdown_at = NULL,
+               sentences_at = NULL, finished_at = NULL, updated_at = now()
            WHERE status = 'running'"#
     )
     .execute(pool)
@@ -300,15 +313,19 @@ pub async fn recover_exercise_sets(pool: &PgPool) -> Result<u64, StoreError> {
 pub async fn claim_exercise_set(pool: &PgPool) -> Result<Option<(ExerciseSet, Uuid)>, StoreError> {
     let row = sqlx::query!(
         r#"UPDATE exercise_sets s
-           SET status = 'running', phase = 'complex', updated_at = now()
+           SET status = 'running', phase = 'complex', phase_done = 0,
+               started_at = now(), complex_at = NULL, breakdown_at = NULL,
+               sentences_at = NULL, finished_at = NULL, updated_at = now()
            WHERE s.id = (
                SELECT id FROM exercise_sets
                WHERE status = 'queued'
                ORDER BY created_at
                LIMIT 1 FOR UPDATE SKIP LOCKED
            )
-           RETURNING s.id, s.project_id, s.status, s.phase, s.note, s.error,
-                     s.created_at, s.updated_at, s.finished_at, s.owner_id,
+           RETURNING s.id, s.project_id, s.status, s.phase, s.phase_done,
+                     s.note, s.error, s.created_at, s.started_at, s.complex_at,
+                     s.breakdown_at, s.sentences_at, s.updated_at, s.finished_at,
+                     s.owner_id,
                      (SELECT COUNT(*)::bigint FROM exercise_set_words sw WHERE sw.set_id = s.id)
                          AS "word_count!""#
     )
@@ -321,9 +338,14 @@ pub async fn claim_exercise_set(pool: &PgPool) -> Result<Option<(ExerciseSet, Uu
                 project_id: row.project_id,
                 status: row.status,
                 phase: row.phase,
+                phase_done: row.phase_done,
                 note: row.note,
                 error: row.error,
                 created_at: row.created_at,
+                started_at: row.started_at,
+                complex_at: row.complex_at,
+                breakdown_at: row.breakdown_at,
+                sentences_at: row.sentences_at,
                 updated_at: row.updated_at,
                 finished_at: row.finished_at,
                 word_count: row.word_count,
@@ -349,16 +371,41 @@ pub async fn exercise_set_targets(pool: &PgPool, set_id: Uuid) -> Result<Vec<Wor
     Ok(words)
 }
 
-/// Moves the screen's phase label while the worker runs.
+/// Moves the screen's phase label while the worker runs. Entering a new phase
+/// stamps the previous phase's end and resets the per-word progress; entering
+/// the same phase is a no-op so a redundant call never erases progress.
 pub async fn exercise_set_phase(
     pool: &PgPool,
     set_id: Uuid,
     phase: &str,
 ) -> Result<(), StoreError> {
     sqlx::query!(
-        "UPDATE exercise_sets SET phase = $2, updated_at = now() WHERE id = $1",
+        r#"UPDATE exercise_sets
+           SET complex_at = CASE WHEN phase = 'complex' AND $2 <> 'complex'
+                                 THEN now() ELSE complex_at END,
+               breakdown_at = CASE WHEN phase = 'breakdown' AND $2 <> 'breakdown'
+                                   THEN now() ELSE breakdown_at END,
+               sentences_at = CASE WHEN phase = 'sentences' AND $2 <> 'sentences'
+                                   THEN now() ELSE sentences_at END,
+               phase_done = CASE WHEN phase = $2 THEN phase_done ELSE 0 END,
+               phase = $2,
+               updated_at = now()
+           WHERE id = $1"#,
         set_id,
         phase
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Counts one processed target word in the current phase.
+pub async fn exercise_set_word_done(pool: &PgPool, set_id: Uuid) -> Result<(), StoreError> {
+    sqlx::query!(
+        r#"UPDATE exercise_sets
+           SET phase_done = phase_done + 1, updated_at = now()
+           WHERE id = $1"#,
+        set_id
     )
     .execute(pool)
     .await?;
@@ -374,6 +421,7 @@ pub async fn finish_exercise_set(
     sqlx::query!(
         r#"UPDATE exercise_sets
            SET status = 'done', phase = 'done', note = $2, error = NULL,
+               sentences_at = CASE WHEN phase = 'sentences' THEN now() ELSE sentences_at END,
                updated_at = now(), finished_at = now()
            WHERE id = $1"#,
         set_id,

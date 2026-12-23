@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE exercise_sets s\n           SET status = 'running', phase = 'complex', updated_at = now()\n           WHERE s.id = (\n               SELECT id FROM exercise_sets\n               WHERE status = 'queued'\n               ORDER BY created_at\n               LIMIT 1 FOR UPDATE SKIP LOCKED\n           )\n           RETURNING s.id, s.project_id, s.status, s.phase, s.note, s.error,\n                     s.created_at, s.updated_at, s.finished_at, s.owner_id,\n                     (SELECT COUNT(*)::bigint FROM exercise_set_words sw WHERE sw.set_id = s.id)\n                         AS \"word_count!\"",
+  "query": "UPDATE exercise_sets s\n           SET status = 'running', phase = 'complex', phase_done = 0,\n               started_at = now(), complex_at = NULL, breakdown_at = NULL,\n               sentences_at = NULL, finished_at = NULL, updated_at = now()\n           WHERE s.id = (\n               SELECT id FROM exercise_sets\n               WHERE status = 'queued'\n               ORDER BY created_at\n               LIMIT 1 FOR UPDATE SKIP LOCKED\n           )\n           RETURNING s.id, s.project_id, s.status, s.phase, s.phase_done,\n                     s.note, s.error, s.created_at, s.started_at, s.complex_at,\n                     s.breakdown_at, s.sentences_at, s.updated_at, s.finished_at,\n                     s.owner_id,\n                     (SELECT COUNT(*)::bigint FROM exercise_set_words sw WHERE sw.set_id = s.id)\n                         AS \"word_count!\"",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "phase_done",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "phase_done"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -81,7 +92,51 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "complex_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "complex_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "breakdown_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "breakdown_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "sentences_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "sentences_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -92,7 +147,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 13,
         "name": "finished_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +158,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 14,
         "name": "owner_id",
         "type_info": "Uuid",
         "origin": {
@@ -114,7 +169,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 15,
         "name": "word_count!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -128,14 +183,19 @@
       false,
       false,
       false,
+      false,
       true,
       true,
       false,
+      true,
+      true,
+      true,
+      true,
       false,
       true,
       false,
       null
     ]
   },
-  "hash": "c124113275342042e35ed7388fe22deafd8ffd288c6b88090e23155704fb1b24"
+  "hash": "7e0710ea88b206cdcd016c70f47ab0e5b122bc8bca26a8d77555e2bd8422a4e2"
 }

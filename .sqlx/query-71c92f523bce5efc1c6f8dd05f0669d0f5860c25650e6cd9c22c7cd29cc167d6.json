@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE exercise_sets\n           SET phase_done = phase_done + 1, updated_at = now()\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71c92f523bce5efc1c6f8dd05f0669d0f5860c25650e6cd9c22c7cd29cc167d6"
+}

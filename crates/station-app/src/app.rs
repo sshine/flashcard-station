@@ -136,7 +136,7 @@ pub fn App() -> impl IntoView {
     // Entering a route is setting the screen; the effect below puts it into
     // the URL, and the listener follows the URL back.
     let show = move |route: Route| {
-        if !matches!(route, Route::Root) {
+        if !matches!(route, Route::Root) && !started.get_untracked() {
             set_started.set(true);
         }
         match route {
@@ -152,10 +152,22 @@ pub fn App() -> impl IntoView {
             Route::Settings => set_screen.set(Screen::Settings),
             Route::Loads(None) => set_screen.set(Screen::Loads(None)),
             Route::Exercises(None) => set_screen.set(Screen::Exercises(None)),
-            Route::ExerciseSet(id) => set_screen.set(Screen::ExerciseSet(id)),
+            Route::ExerciseSet(id) => {
+                if let Screen::ExerciseSet(current) = screen.get_untracked()
+                    && current == id
+                {
+                    return;
+                }
+                set_screen.set(Screen::ExerciseSet(id));
+            }
             Route::Stats => set_screen.set(Screen::Stats),
             Route::Load(dump_id) => set_screen.set(Screen::Load(dump_id)),
             Route::Exercises(Some(id)) => {
+                if let Screen::Exercises(Some(current)) = screen.get_untracked()
+                    && current.id == id
+                {
+                    return;
+                }
                 leptos::task::spawn_local(async move {
                     match api::get::<Vec<api::Project>>("/api/projects").await {
                         Ok(list) => match list.into_iter().find(|project| project.id == id) {
@@ -169,6 +181,11 @@ pub fn App() -> impl IntoView {
                 });
             }
             Route::ExerciseGenerate(id) => {
+                if let Screen::ExerciseGenerate(current) = screen.get_untracked()
+                    && current.id == id
+                {
+                    return;
+                }
                 leptos::task::spawn_local(async move {
                     match api::get::<Vec<api::Project>>("/api/projects").await {
                         Ok(list) => match list.into_iter().find(|project| project.id == id) {

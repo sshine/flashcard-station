@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO exercise_sets (owner_id, project_id)\n           VALUES ($1, $2)\n           RETURNING id, project_id, status, phase, note, error, created_at, updated_at,\n                     finished_at, 0::bigint AS \"word_count!\"",
+  "query": "INSERT INTO exercise_sets (owner_id, project_id)\n           VALUES ($1, $2)\n           RETURNING id, project_id, status, phase, phase_done, note, error, created_at,\n                     started_at, complex_at, breakdown_at, sentences_at, updated_at,\n                     finished_at, 0::bigint AS \"word_count!\"",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "phase_done",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "phase_done"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "error",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -81,7 +92,51 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "complex_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "complex_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "breakdown_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "breakdown_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "sentences_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "exercise_sets",
+            "name": "sentences_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -92,7 +147,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 13,
         "name": "finished_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +158,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 14,
         "name": "word_count!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -120,13 +175,18 @@
       false,
       false,
       false,
+      false,
       true,
       true,
       false,
+      true,
+      true,
+      true,
+      true,
       false,
       true,
       null
     ]
   },
-  "hash": "ba1f29a660f83fd429447286e1630834bf011ea5c1966f21525ccff614febae7"
+  "hash": "63f8a074fc696764894e93c1d705f481a6a438ccd84705ec518e8de32b7d9b39"
 }

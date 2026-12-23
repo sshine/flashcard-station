@@ -432,9 +432,16 @@ pub struct ExerciseSet {
     pub project_id: String,
     pub status: String,
     pub phase: String,
+    /// Words processed in the current phase; `word_count` is the total.
+    pub phase_done: i32,
     pub note: Option<String>,
     pub error: Option<String>,
     pub created_at: String,
+    /// Claimed, and each phase's end: the timeline's wall times.
+    pub started_at: Option<String>,
+    pub complex_at: Option<String>,
+    pub breakdown_at: Option<String>,
+    pub sentences_at: Option<String>,
     pub updated_at: String,
     pub finished_at: Option<String>,
     pub word_count: i64,

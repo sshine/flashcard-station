@@ -1875,6 +1875,14 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CREATED);
         let set = json(response).await;
         assert_eq!(set["word_count"], count);
+        assert_eq!(set["status"], "queued");
+        assert_eq!(set["phase"], "queued");
+        assert_eq!(set["phase_done"], 0);
+        assert!(set["started_at"].is_null());
+        assert!(set["complex_at"].is_null());
+        assert!(set["breakdown_at"].is_null());
+        assert!(set["sentences_at"].is_null());
+        assert!(set["finished_at"].is_null());
     }
 
     /// The state every test serves from: a real pool, a model that is never
