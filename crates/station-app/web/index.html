@@ -8,6 +8,14 @@
     <title>flashcard-station</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <script>
+      try {
+        const theme = localStorage.getItem("flashcard-station:theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch {}
+    </script>
     <link rel="stylesheet" href="/style.css" />
     <meta name="theme-color" content="#2563eb" />
   </head>

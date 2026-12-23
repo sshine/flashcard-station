@@ -45,6 +45,13 @@ test("the screens at phone and desktop sizes", async ({ page, context }) => {
       path: `${OUT}/flashcards-${name}.png`,
       fullPage: true,
     });
+    await page.getByRole("button", { name: "Switch to dark mode" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.screenshot({
+      path: `${OUT}/flashcards-dark-${name}.png`,
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Switch to light mode" }).click();
 
     // Pasting is the second-most common activity, one tab away.
     await page.goto("/app#paste");

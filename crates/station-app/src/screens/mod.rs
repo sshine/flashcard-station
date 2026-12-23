@@ -13,6 +13,7 @@ pub mod training;
 use leptos::prelude::*;
 
 use crate::app::Screen;
+use crate::theme::ThemeToggle;
 
 /// The bar every screen wears: the screen's name and the app's own
 /// navigation. The landing page at `/` is the one entry; inside the app these
@@ -44,6 +45,7 @@ pub fn Header(
                     })
                     .collect::<Vec<_>>()}
             </nav>
+            <ThemeToggle />
         </header>
     }
 }

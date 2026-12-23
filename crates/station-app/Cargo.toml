@@ -43,6 +43,9 @@ features = [
   "ReadableStreamDefaultReader",
   "TextDecoder",
   "Storage",
+  "Document",
+  "Element",
+  "MediaQueryList",
 ]
 
 [lints]

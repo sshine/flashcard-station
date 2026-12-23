@@ -1,15 +1,46 @@
 /* flashcard-station: one stylesheet, system fonts, no framework. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  --bg: #f9fafb;
+  --surface: #fff;
   --ink: #1f2937;
   --muted: #6b7280;
   --line: #e5e7eb;
+  --placed: #e5e7eb;
+  --tooltip-bg: #1f2937;
+  --tooltip-ink: #f9fafb;
   --accent: #2563eb;
   --again: #dc2626;
   --hard: #ea580c;
   --good: #16a34a;
   --easy: #2563eb;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111827;
+  --surface: #1f2937;
+  --ink: #f3f4f6;
+  --muted: #9ca3af;
+  --line: #1f2937;
+  --placed: #374151;
+  --tooltip-bg: #f3f4f6;
+  --tooltip-ink: #111827;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111827;
+    --surface: #1f2937;
+    --ink: #f3f4f6;
+    --muted: #9ca3af;
+    --line: #1f2937;
+    --placed: #374151;
+    --tooltip-bg: #f3f4f6;
+    --tooltip-ink: #111827;
+  }
 }
 
 * {
@@ -20,17 +51,7 @@ body {
   margin: 0;
   font-family: system-ui, sans-serif;
   color: var(--ink);
-  background: #f9fafb;
-}
-
-@media (prefers-color-scheme: dark) {
-  body {
-    background: #111827;
-    color: #f3f4f6;
-    --ink: #f3f4f6;
-    --muted: #9ca3af;
-    --line: #1f2937;
-  }
+  background: var(--bg);
 }
 
 .screen {
@@ -65,20 +86,34 @@ header .tabs button {
   font-size: 0.9rem;
 }
 
+/* The fixed switch stands in the corner above the scrolling content. */
+.theme-toggle {
+  position: fixed;
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+.theme-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
 button {
   font: inherit;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
   border-radius: 0.6rem;
   padding: 0.7rem 1.2rem;
   cursor: pointer;
-}
-
-@media (prefers-color-scheme: dark) {
-  button {
-    background: #1f2937;
-  }
 }
 
 button.primary {
@@ -559,15 +594,9 @@ button:disabled {
   gap: 0.5rem;
   border-radius: 1rem;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--surface);
   backface-visibility: hidden;
   transition: transform 0.5s;
-}
-
-@media (prefers-color-scheme: dark) {
-  .card3d .face {
-    background: #1f2937;
-  }
 }
 
 .card3d .face.back {
@@ -618,13 +647,7 @@ button:disabled {
   padding: 0.75rem;
   max-width: 34rem;
   margin: 0 auto;
-  background: #f9fafb;
-}
-
-@media (prefers-color-scheme: dark) {
-  .ratings {
-    background: #111827;
-  }
+  background: var(--bg);
 }
 
 .rate {
@@ -1104,17 +1127,7 @@ button:disabled {
   border-radius: 0.8rem;
   padding: 1rem;
   margin: 1rem 0;
-  background: #fff;
-}
-
-@media (prefers-color-scheme: dark) {
-  .exercise-card {
-    background: #1f2937;
-  }
-
-  .sentence-tile.placed {
-    background: #374151;
-  }
+  background: var(--surface);
 }
 
 .exercise-card h3 {
@@ -1233,7 +1246,7 @@ button:disabled {
 }
 
 .sentence-tile.placed {
-  background: var(--line);
+  background: var(--placed);
   border-color: transparent;
 }
 
@@ -1257,8 +1270,8 @@ button:disabled {
   z-index: 10;
   padding: 0.2rem 0.35rem;
   border-radius: 0.35rem;
-  background: #1f2937;
-  color: #f9fafb;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-ink);
   font-size: 0.72rem;
   line-height: 1.2;
   text-align: center;
