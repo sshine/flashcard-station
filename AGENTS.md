@@ -66,8 +66,8 @@ workspace version, internal pins, `Cargo.lock`, and the chart's
 `version`/`appVersion` together.
 
 Run `just ci`, then `just push` to build and push the image to
-`cr.shine.town/sshine/flashcard-station` (tags `:latest`, the short sha, and the
-version when on a git tag; skopeo auth comes from the containers auth file). CI
+`cr.shine.town/sshine/flashcard-station` (tags `:latest`, the workspace version,
+and the short sha; skopeo auth comes from the containers auth file). CI
 is stripped and builds nothing. Commit and push to GitHub. If the chart changed,
 vendor it into kubenix-cluster and deploy `apps/flashcard-station.nix`; Keel rolls
 `:latest` on its poll.
