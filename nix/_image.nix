@@ -18,7 +18,7 @@
   station-server,
   frontend,
   version,
-  name ? "git.shine.town/sshine/flashcard-station",
+  name ? "cr.shine.town/sshine/flashcard-station",
   tag ? "latest",
 }:
 dockerTools.streamLayeredImage {

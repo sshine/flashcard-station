@@ -3,7 +3,7 @@
 # this release rather than by it.
 
 image:
-  repository: git.shine.town/sshine/flashcard-station
+  repository: cr.shine.town/sshine/flashcard-station
   # Empty means the chart's appVersion. A cluster tracking a mutable tag sets
   # it here and leaves something watching the registry to roll the Deployment.
   tag: ""

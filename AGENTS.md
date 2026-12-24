@@ -56,33 +56,21 @@ machine to the registry the chart names.
 - A query changed without `just db-up && just sqlx-prepare` is a broken build,
   not a review comment. `just sqlx-check` verifies the committed cache.
 
-## Releasing: push the image yourself
+## Deploying
 
-**CI does not build or push anything.** The Forgejo workflows are not wired
-up, and a green pipeline proves nothing about the registry — do not wait for
-one, and do not trust a release that only exists as a git ref. A release is
-what you push from this machine:
+When asked to deploy, deploy the container image, not individual crates. Bump the
+patch version of the workspace package (`[workspace.package].version` in
+`Cargo.toml`) unless explicitly told to bump major/minor or a specific version;
+all crates inherit the workspace version. `just bump <version>` updates the
+workspace version, internal pins, `Cargo.lock`, and the chart's
+`version`/`appVersion` together.
 
-1. `just ci` — the offline checks (tests, clippy, treefmt, the committed
-   sqlx cache). Nothing here needs a database, a key, or a network.
-1. `just bump <version>` — moves the workspace version and the chart
-   together, which `CLAUDE.md` explains.
-1. `just push` — builds the image and pushes it to
-   `git.shine.town/sshine/flashcard-station:latest` (plus `:<short-sha>`, and
-   the version tag when on one) with skopeo, then pushes the chart to
-   `git.shine.town/sshine/charts`. The registry credentials in
-   `~/.config/containers/auth.json` do the auth; nothing else is needed.
-1. Roll the deployment. Keel polls, but a release should be visible now:
-   `kubectl rollout restart deployment/flashcard-station -n flashcard-station`.
-   The pod's `imagePullPolicy: Always` on `:latest` pulls the image pushed in
-   step 3.
-1. If anything under `chart/` changed, copy `chart/flashcard-station` into the
-   kubenix-cluster repository's `charts/flashcard-station`, run
-   `nix build .#test` there, and `just service-deploy flashcard-station`.
-
-Pushing git is bookkeeping for the humans; it is not the release. This clone
-has no working git remote by default, and the deployment follows the registry
-image, never a branch.
+Run `just ci`, then `just push` to build and push the image to
+`cr.shine.town/sshine/flashcard-station` (tags `:latest`, the short sha, and the
+version when on a git tag; skopeo auth comes from the containers auth file). CI
+is stripped and builds nothing. Commit and push to GitHub. If the chart changed,
+vendor it into kubenix-cluster and deploy `apps/flashcard-station.nix`; Keel rolls
+`:latest` on its poll.
 
 ## Validating UI changes
 
