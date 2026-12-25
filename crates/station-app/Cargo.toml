@@ -46,6 +46,11 @@ features = [
   "Document",
   "Element",
   "MediaQueryList",
+  "DragEvent",
+  "DataTransfer",
+  "MouseEvent",
+  "UiEvent",
+  "Event",
 ]
 
 [lints]

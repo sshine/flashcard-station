@@ -334,7 +334,19 @@ test("hard words order by failure, show rating squares, and build a set", async 
     await trayButton(part).click();
   }
   await expect(card.locator(".message.correct")).toHaveText("Correct!");
-  await expect(card.locator(".sentence-built")).toContainText("我今天买了牙膏。");
+  // Tooltips live inside the placed tiles, so read the buttons and fixed
+  // punctuation rather than the container's text content.
+  await expect
+    .poll(async () =>
+      card.locator(".sentence-built").evaluate((node) =>
+        Array.from(
+          node.querySelectorAll("button.sentence-tile, .sentence-fixed"),
+        )
+          .map((child) => (child.textContent ?? "").trim())
+          .join(""),
+      ),
+    )
+    .toBe("我今天买了牙膏。");
 
   // Switch granularity on the same sentence: medium compounds.
   await chooseGranularity("Compounds");
@@ -412,6 +424,240 @@ test("hard words order by failure, show rating squares, and build a set", async 
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("rebuild sentence: placed tooltips, take-down undo, restore order and drag-and-drop", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const project = await newProject(context, "Rebuild");
+  await paste(context, project.id, "我买牙膏和牙刷。");
+  const dictionary = (await (
+    await context.request.get(`${BASE}/api/projects/${project.id}/dictionary`)
+  ).json()) as { words: { word_id: string; hanzi: string }[] };
+  const toothpaste = dictionary.words.find((word) => word.hanzi === "牙膏")!;
+  await review(context, project.id, toothpaste.word_id, "again");
+
+  await page.goto("/app#exercises");
+  await page.locator(".picker .project", { hasText: "Rebuild" }).click();
+  await page.getByRole("button", { name: "Generate more exercises" }).click();
+  const choice = page
+    .locator(".exercise-word-choice")
+    .filter({ has: page.locator(".exercise-hanzi", { hasText: /^牙膏$/ }) });
+  await choice.locator("input").check();
+  await page.getByRole("button", { name: /Generate exercises/ }).click();
+  await expect(page.locator(".exercise-card").first()).toBeVisible({
+    timeout: 60_000,
+  });
+
+  const card = page.locator(".exercise-card").first();
+  const built = () => card.locator(".sentence-built");
+  const tray = () => card.locator(".sentence-tray");
+  const trayButton = (text: string) =>
+    tray()
+      .locator("button.sentence-tile")
+      .filter({ hasText: new RegExp(`^${text}$`) });
+  const builtButton = (text: string) =>
+    built()
+      .locator("button.sentence-tile")
+      .filter({ hasText: new RegExp(`^${text}$`) });
+  const slot = (index: number) =>
+    built().locator(`.sentence-slot-wrap[data-slot="${index}"]`);
+  const tooltipOf = (button: ReturnType<typeof trayButton>) =>
+    button.locator("xpath=..").locator(".sentence-tile-tooltip");
+  const expectTooltipAbove = async (button: ReturnType<typeof trayButton>) => {
+    const tip = tooltipOf(button);
+    await expect(tip).toBeVisible();
+    const tipBox = await tip.boundingBox();
+    const tileBox = await button.boundingBox();
+    expect(tipBox).not.toBeNull();
+    expect(tileBox).not.toBeNull();
+    if (tipBox && tileBox) {
+      expect(tipBox.y + tipBox.height).toBeLessThanOrEqual(tileBox.y + 1);
+      const width = page.viewportSize()!.width;
+      expect(tipBox.x).toBeGreaterThanOrEqual(0);
+      expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(width + 0.5);
+    }
+  };
+  const chooseGranularity = async (label: string) => {
+    const button = card
+      .getByRole("group", { name: "Tile granularity" })
+      .getByRole("button", { name: label, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  };
+
+  await chooseGranularity("Words");
+  await card.getByRole("button", { name: "Shuffle" }).click();
+  await expect(tray().locator("button.sentence-tile")).toHaveCount(5);
+
+  // Placed words keep the pinyin tooltip on hover and on keyboard focus,
+  // with unique ids shared with aria-describedby.
+  await trayButton("我").click();
+  await trayButton("今天").click();
+  const placedMe = builtButton("我");
+  const placedToday = builtButton("今天");
+  await placedMe.hover();
+  const meTooltip = tooltipOf(placedMe);
+  await expect(meTooltip).toHaveText("wǒ");
+  await expect(placedMe).toHaveAttribute("aria-describedby", await meTooltip.getAttribute("id") ?? "");
+  await expectTooltipAbove(placedMe);
+  await placedToday.focus();
+  const todayTooltip = tooltipOf(placedToday);
+  await expect(todayTooltip).toHaveText("jīntiān");
+  await expectTooltipAbove(placedToday);
+  const tooltipIds = await card
+    .locator('[role="tooltip"]')
+    .evaluateAll((nodes) => nodes.map((node) => node.id));
+  expect(tooltipIds.length).toBeGreaterThan(0);
+  expect(new Set(tooltipIds).size).toBe(tooltipIds.length);
+  await page.screenshot({
+    path: `${OUT}/exercises-rebuild-placed-tooltip-phone.png`,
+    fullPage: true,
+  });
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+  // Complete it correctly, then take a middle word down: it returns to the
+  // tray, leaves its slot empty and clears the solved message. Undo puts it
+  // back in the same middle slot and restores the solved state.
+  for (const part of ["买", "了", "牙膏"]) {
+    await trayButton(part).click();
+  }
+  await expect(card.locator(".message.correct")).toHaveText("Correct!");
+  await builtButton("今天").click();
+  await expect(card.locator(".message.correct")).toHaveCount(0);
+  await expect(card.locator(".message")).toHaveText("");
+  await expect(trayButton("今天")).toBeVisible();
+  await expect(slot(0)).toContainText("我");
+  await expect(slot(1).locator(".sentence-slot.empty")).toBeVisible();
+  await expect(slot(2)).toContainText("买");
+  await expect(slot(3)).toContainText("了");
+  await expect(slot(4)).toContainText("牙膏");
+  await expect(built().locator(".sentence-fixed")).toHaveText("。");
+  await card.getByRole("button", { name: "Undo" }).click();
+  await expect(slot(1)).toContainText("今天");
+  await expect(slot(2)).toContainText("买");
+  await expect(slot(4)).toContainText("牙膏");
+  await expect(card.locator(".message.correct")).toHaveText("Correct!");
+  await expect(tray().locator("button.sentence-tile")).toHaveCount(0);
+
+  // Shuffle again starts fresh with Undo disabled. The restore-order button
+  // arranges the movable words canonically, keeps punctuation fixed, says it
+  // is a reveal rather than a solve, and can itself be undone.
+  await card.getByRole("button", { name: "Shuffle again" }).click();
+  await expect(card.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await expect(tray().locator("button.sentence-tile")).toHaveCount(5);
+  await trayButton("牙膏").click();
+  await expect(slot(0)).toContainText("牙膏");
+  const restore = card.getByRole("button", { name: "Put words in order" });
+  await expect(restore).toHaveAttribute("title", /reveals the answer/i);
+  await restore.click();
+  await expect(built().locator("button.sentence-tile")).toHaveCount(5);
+  for (const [index, part] of ["我", "今天", "买", "了", "牙膏"].entries()) {
+    await expect(slot(index)).toContainText(part);
+  }
+  await expect(built().locator(".sentence-fixed")).toHaveText("。");
+  await expect(tray().locator("button.sentence-tile")).toHaveCount(0);
+  await expect(card.locator(".message.correct")).toHaveCount(0);
+  await expect(card.locator(".message.reveal")).toContainText(
+    "does not count as solved",
+  );
+  await card.getByRole("button", { name: "Undo" }).click();
+  await expect(slot(0)).toContainText("牙膏");
+  await expect(slot(1).locator(".sentence-slot.empty")).toBeVisible();
+  await expect(card.locator(".message.reveal")).toHaveCount(0);
+  await expect(card.locator(".message")).toHaveText("");
+  await expect(card.getByRole("button", { name: "Undo" })).toBeEnabled();
+
+  // Switching granularity resets the history as well.
+  await chooseGranularity("Compounds");
+  await expect(card.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await expect(tray().locator("button.sentence-tile")).toHaveCount(4);
+  await chooseGranularity("Words");
+  await expect(card.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await card.getByRole("button", { name: "Shuffle again" }).click();
+  await expect(card.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+  // Drag a tray word into a chosen middle slot (not the next empty one),
+  // then drag a placed word to swap with another placed word.
+  await trayButton("我").click();
+  await trayButton("牙膏").click();
+  await expect(slot(2).locator(".sentence-slot.empty")).toBeVisible();
+  await trayButton("今天").dragTo(slot(3));
+  await expect(slot(3)).toContainText("今天");
+  await expect(slot(2).locator(".sentence-slot.empty")).toBeVisible();
+  await expect(trayButton("今天")).toHaveCount(0);
+  await builtButton("牙膏").dragTo(slot(0));
+  await expect(slot(0)).toContainText("牙膏");
+  await expect(slot(1)).toContainText("我");
+  await expect(slot(3)).toContainText("今天");
+  await card.getByRole("button", { name: "Undo" }).click();
+  await expect(slot(0)).toContainText("我");
+  await expect(slot(1)).toContainText("牙膏");
+  await expect(slot(3)).toContainText("今天");
+
+  // Drag a placed word back to the tray, then undo that removal.
+  await builtButton("今天").dragTo(tray());
+  await expect(slot(3).locator(".sentence-slot.empty")).toBeVisible();
+  await expect(trayButton("今天")).toHaveCount(1);
+  await card.getByRole("button", { name: "Undo" }).click();
+  await expect(slot(3)).toContainText("今天");
+  await expect(trayButton("今天")).toHaveCount(0);
+
+  // Drop affordances: a synthetic dragover highlights the target slot
+  // without needing to drop. Then clear the drag state.
+  const dragIndicator = async (screenshot?: string) => {
+    const source = trayButton("买");
+    await source.evaluate((node) => {
+      const target = document.querySelector(
+        ".exercise-card .sentence-built .sentence-slot-wrap[data-slot='2']",
+      ) as HTMLElement | null;
+      if (!target) throw new Error("missing drop target");
+      const data = new DataTransfer();
+      node.dispatchEvent(
+        new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: data }),
+      );
+      target.dispatchEvent(
+        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: data }),
+      );
+    });
+    await expect(slot(2)).toHaveClass(/drop-target/);
+    if (screenshot) {
+      await page.screenshot({ path: `${OUT}/${screenshot}`, fullPage: true });
+    }
+    await source.evaluate((node) => {
+      node.dispatchEvent(new DragEvent("dragend", { bubbles: true, cancelable: true }));
+    });
+    await expect(slot(2)).not.toHaveClass(/drop-target/);
+  };
+  await dragIndicator("exercises-rebuild-drop-target-phone.png");
+  const phoneOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(phoneOverflow).toBeLessThanOrEqual(0);
+
+  // Desktop: placed-word tooltip stays above the tile and inside the
+  // viewport, the drop indicator is visible, and nothing overflows.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await builtButton("牙膏").hover();
+  await expectTooltipAbove(builtButton("牙膏"));
+  await page.screenshot({
+    path: `${OUT}/exercises-rebuild-placed-tooltip-desktop.png`,
+    fullPage: true,
+  });
+  await page.mouse.move(0, 0);
+  await dragIndicator("exercises-rebuild-drop-target-desktop.png");
+  const desktopOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(desktopOverflow).toBeLessThanOrEqual(0);
+  await page.screenshot({
+    path: `${OUT}/exercises-rebuild-desktop.png`,
+    fullPage: true,
+  });
 });
 
 test("exercise generation shows the shared timeline, live progress and final cards", async ({

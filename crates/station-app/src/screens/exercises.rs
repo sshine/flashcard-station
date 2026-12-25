@@ -949,20 +949,80 @@ fn shuffled_indices(len: usize) -> Vec<usize> {
     order
 }
 
-fn build_sentence(level: &SentenceLevel, order: &[usize]) -> String {
+fn build_sentence(level: &SentenceLevel, placed: &[Option<usize>]) -> String {
     let mut built = String::new();
-    for (slot, &tile_index) in order.iter().enumerate() {
+    for (slot, slot_tile) in placed.iter().enumerate() {
         if let Some(gap) = level.gaps.get(slot) {
             built.push_str(gap);
         }
-        if let Some(tile) = level.tiles.get(tile_index) {
+        if let Some(tile_index) = slot_tile
+            && let Some(tile) = level.tiles.get(*tile_index)
+        {
             built.push_str(&tile.text);
         }
     }
-    if let Some(last) = level.gaps.get(order.len()) {
+    if let Some(last) = level.gaps.get(placed.len()) {
         built.push_str(last);
     }
     built
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MessageTone {
+    Neutral,
+    Correct,
+    Wrong,
+    Reveal,
+}
+
+impl MessageTone {
+    fn class(self) -> &'static str {
+        match self {
+            Self::Neutral => "message",
+            Self::Correct => "message correct",
+            Self::Wrong => "message wrong",
+            Self::Reveal => "message reveal",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct RebuildSnapshot {
+    placed: Vec<Option<usize>>,
+    available: Vec<usize>,
+    message: String,
+    tone: MessageTone,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DragSource {
+    Tray(usize),
+    Placed(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DropTarget {
+    Slot(usize),
+    Tray,
+}
+
+fn completion_feedback(
+    level: &SentenceLevel,
+    placed: &[Option<usize>],
+    target: &str,
+) -> (String, MessageTone) {
+    let complete = placed.len() == level.tiles.len() && placed.iter().all(Option::is_some);
+    if !complete {
+        return (String::new(), MessageTone::Neutral);
+    }
+    if build_sentence(level, placed) == target {
+        ("Correct!".to_owned(), MessageTone::Correct)
+    } else {
+        (
+            "Not quite — take a word out or undo and try again.".to_owned(),
+            MessageTone::Wrong,
+        )
+    }
 }
 
 /// Show a sentence, Shuffle, then rebuild it from the shuffled tiles at any
@@ -984,21 +1044,28 @@ fn RebuildExercise(
     let (level, set_level) = signal(level_for(&levels, initial));
     let (started, set_started) = signal(false);
     let (available, set_available) = signal(Vec::<usize>::new());
-    let (placed, set_placed) = signal(Vec::<usize>::new());
+    let (placed, set_placed) = signal(Vec::<Option<usize>>::new());
     let (message, set_message) = signal(String::new());
-    let (correct, set_correct) = signal(false);
+    let (tone, set_tone) = signal(MessageTone::Neutral);
+    let (history, set_history) = signal(Vec::<RebuildSnapshot>::new());
+    let (drag_source, set_drag_source) = signal(Option::<DragSource>::None);
+    let (drop_target, set_drop_target) = signal(Option::<DropTarget>::None);
 
     let shuffle = {
         let levels = levels.clone();
         move |_| {
             let next = granularity.get_untracked();
             let next_level = level_for(&levels, next);
-            let order = shuffled_indices(next_level.tiles.len());
+            let slot_count = next_level.tiles.len();
+            let order = shuffled_indices(slot_count);
             set_level.set(next_level);
             set_available.set(order);
-            set_placed.set(Vec::new());
+            set_placed.set(vec![None; slot_count]);
             set_message.set(String::new());
-            set_correct.set(false);
+            set_tone.set(MessageTone::Neutral);
+            set_history.set(Vec::new());
+            set_drag_source.set(None);
+            set_drop_target.set(None);
             set_started.set(true);
         }
     };
@@ -1021,50 +1088,141 @@ fn RebuildExercise(
             } else {
                 set_available.set(Vec::new());
             }
-            set_placed.set(Vec::new());
+            set_placed.set(vec![None; next_level.tiles.len()]);
             set_message.set(String::new());
-            set_correct.set(false);
+            set_tone.set(MessageTone::Neutral);
+            set_history.set(Vec::new());
+            set_drag_source.set(None);
+            set_drop_target.set(None);
         }
     };
 
-    let place = {
+    let remember = move || {
+        let snapshot = RebuildSnapshot {
+            placed: placed.get_untracked(),
+            available: available.get_untracked(),
+            message: message.get_untracked(),
+            tone: tone.get_untracked(),
+        };
+        set_history.update(|stack| {
+            stack.push(snapshot);
+            if stack.len() > 100 {
+                stack.remove(0);
+            }
+        });
+    };
+
+    let commit = {
         let target_text = target_text.clone();
-        move |index: usize| {
-            if correct.get_untracked() {
+        Arc::new(
+            move |next_placed: Vec<Option<usize>>,
+                  next_available: Vec<usize>,
+                  feedback: Option<(String, MessageTone)>| {
+                remember();
+                let (next_message, next_tone) = feedback.unwrap_or_else(|| {
+                    completion_feedback(&level.get_untracked(), &next_placed, target_text.as_str())
+                });
+                set_placed.set(next_placed);
+                set_available.set(next_available);
+                set_message.set(next_message);
+                set_tone.set(next_tone);
+            },
+        )
+    };
+
+    let place_tray_at = {
+        let commit = commit.clone();
+        Arc::new(move |tile_index: usize, slot: usize| {
+            let mut placed_now = placed.get_untracked();
+            if slot >= placed_now.len() {
                 return;
             }
-            if placed.get_untracked().contains(&index) {
+            let mut available_now = available.get_untracked();
+            let Some(position) = available_now.iter().position(|&index| index == tile_index) else {
+                return;
+            };
+            available_now.remove(position);
+            if let Some(displaced) = placed_now[slot] {
+                available_now.push(displaced);
+            }
+            placed_now[slot] = Some(tile_index);
+            commit(placed_now, available_now, None);
+        })
+    };
+
+    let place_next = {
+        let place_tray_at = place_tray_at.clone();
+        move |tile_index: usize| {
+            let Some(slot) = placed.get_untracked().iter().position(Option::is_none) else {
+                return;
+            };
+            place_tray_at(tile_index, slot);
+        }
+    };
+
+    let remove_placed = {
+        let commit = commit.clone();
+        Arc::new(move |slot: usize| {
+            let mut placed_now = placed.get_untracked();
+            let Some(tile_index) = placed_now.get_mut(slot).and_then(Option::take) else {
+                return;
+            };
+            let mut available_now = available.get_untracked();
+            available_now.push(tile_index);
+            commit(placed_now, available_now, None);
+        })
+    };
+
+    let move_placed = {
+        let commit = commit.clone();
+        Arc::new(move |from_slot: usize, to_slot: usize| {
+            if from_slot == to_slot {
                 return;
             }
-            set_available.update(|avail| {
-                if let Some(pos) = avail.iter().position(|&i| i == index) {
-                    avail.remove(pos);
-                }
-            });
-            let mut now = placed.get_untracked();
-            now.push(index);
+            let mut placed_now = placed.get_untracked();
+            if to_slot >= placed_now.len() {
+                return;
+            }
+            let Some(tile_index) = placed_now.get(from_slot).copied().flatten() else {
+                return;
+            };
+            let displaced = placed_now[to_slot];
+            placed_now[to_slot] = Some(tile_index);
+            placed_now[from_slot] = displaced;
+            commit(placed_now, available.get_untracked(), None);
+        })
+    };
+
+    let restore_order = {
+        let commit = commit.clone();
+        move |_| {
             let level_now = level.get_untracked();
-            if now.len() == level_now.tiles.len() {
-                let built = build_sentence(&level_now, &now);
-                if built == *target_text {
-                    set_message.set("Correct!".to_owned());
-                    set_correct.set(true);
-                } else {
-                    set_message.set("Not quite — undo a tile and try again.".to_owned());
-                }
+            let restored: Vec<Option<usize>> = (0..level_now.tiles.len()).map(Some).collect();
+            if placed.get_untracked() == restored && available.get_untracked().is_empty() {
+                return;
             }
-            set_placed.set(now);
+            commit(
+                restored,
+                Vec::new(),
+                Some((
+                    "Words put in order — this shows the finished sentence and does not count as solved."
+                        .to_owned(),
+                    MessageTone::Reveal,
+                )),
+            );
         }
     };
 
     let undo = move |_| {
-        let mut now = placed.get_untracked();
-        if let Some(index) = now.pop() {
-            set_available.update(|avail| avail.push(index));
-            set_placed.set(now);
-            set_message.set(String::new());
-            set_correct.set(false);
-        }
+        let mut stack = history.get_untracked();
+        let Some(previous) = stack.pop() else {
+            return;
+        };
+        set_history.set(stack);
+        set_placed.set(previous.placed);
+        set_available.set(previous.available);
+        set_message.set(previous.message);
+        set_tone.set(previous.tone);
     };
 
     let granularity_buttons = SentenceGranularity::ALL
@@ -1132,24 +1290,127 @@ fn RebuildExercise(
                                 .into_any(),
                             );
                         }
-                        if let Some(&tile_index) = placed_now.get(slot) {
+                        let slot_children = if let Some(tile_index) =
+                            placed_now.get(slot).copied().flatten()
+                        {
                             if let Some(tile) = tiles.get(tile_index) {
                                 let text = tile.text.clone();
-                                built_children.push(
-                                    view! {
-                                        <span class="sentence-tile placed">{text}</span>
-                                    }
-                                    .into_any(),
+                                let pinyin = tile.pinyin.clone();
+                                let tooltip_id = format!(
+                                    "sentence-tooltip-{word_id}-placed-{slot}-{tile_index}"
                                 );
-                            }
-                        } else {
-                            built_children.push(
+                                let described_by =
+                                    pinyin.as_ref().map(|_| tooltip_id.clone());
+                                let tooltip = pinyin.map(|pinyin| {
+                                    view! {
+                                        <span
+                                            class="sentence-tile-tooltip"
+                                            id=tooltip_id.clone()
+                                            role="tooltip"
+                                        >
+                                            {pinyin}
+                                        </span>
+                                    }
+                                });
+                                let remove_placed = remove_placed.clone();
+                                view! {
+                                    <span class="sentence-tile-wrap">
+                                        <button
+                                            type="button"
+                                            class="sentence-tile placed"
+                                            draggable="true"
+                                            data-tile-index=tile_index.to_string()
+                                            data-slot=slot.to_string()
+                                            aria-describedby=described_by
+                                            on:click=move |_| remove_placed(slot)
+                                            on:dragstart=move |ev: web_sys::DragEvent| {
+                                                set_drag_source
+                                                    .set(Some(DragSource::Placed(slot)));
+                                                if let Some(data) = ev.data_transfer() {
+                                                    let _ = data
+                                                        .set_data(
+                                                            "text/plain",
+                                                            &format!("placed:{slot}"),
+                                                        );
+                                                    data.set_effect_allowed("move");
+                                                }
+                                            }
+                                            on:dragend=move |_: web_sys::DragEvent| {
+                                                set_drag_source.set(None);
+                                                set_drop_target.set(None);
+                                            }
+                                        >
+                                            {text}
+                                        </button>
+                                        {tooltip}
+                                    </span>
+                                }
+                                .into_any()
+                            } else {
                                 view! {
                                     <span class="sentence-slot empty" aria-hidden="true"></span>
                                 }
-                                .into_any(),
-                            );
-                        }
+                                .into_any()
+                            }
+                        } else {
+                            view! {
+                                <span class="sentence-slot empty" aria-hidden="true"></span>
+                            }
+                            .into_any()
+                        };
+                        let place_tray_at = place_tray_at.clone();
+                        let move_placed = move_placed.clone();
+                        built_children.push(
+                            view! {
+                                <span
+                                    class=move || {
+                                        if drop_target.get() == Some(DropTarget::Slot(slot)) {
+                                            "sentence-slot-wrap drop-target"
+                                        } else {
+                                            "sentence-slot-wrap"
+                                        }
+                                    }
+                                    data-slot=slot.to_string()
+                                    on:dragenter=move |ev: web_sys::DragEvent| {
+                                        ev.prevent_default();
+                                    }
+                                    on:dragover=move |ev: web_sys::DragEvent| {
+                                        if drag_source.get_untracked().is_none() {
+                                            return;
+                                        }
+                                        ev.prevent_default();
+                                        if let Some(data) = ev.data_transfer() {
+                                            data.set_drop_effect("move");
+                                        }
+                                        set_drop_target
+                                            .update(|target| {
+                                                let next = Some(DropTarget::Slot(slot));
+                                                if *target != next {
+                                                    *target = next;
+                                                }
+                                            });
+                                    }
+                                    on:drop=move |ev: web_sys::DragEvent| {
+                                        ev.prevent_default();
+                                        let source = drag_source.get_untracked();
+                                        set_drag_source.set(None);
+                                        set_drop_target.set(None);
+                                        match source {
+                                            Some(DragSource::Tray(tile_index)) => {
+                                                place_tray_at(tile_index, slot);
+                                            }
+                                            Some(DragSource::Placed(from_slot)) => {
+                                                move_placed(from_slot, slot);
+                                            }
+                                            None => {}
+                                        }
+                                    }
+                                >
+                                    {slot_children}
+                                </span>
+                            }
+                            .into_any(),
+                        );
                     }
                     if let Some(last_gap) = gaps.last()
                         && !last_gap.is_empty()
@@ -1161,17 +1422,16 @@ fn RebuildExercise(
                             .into_any(),
                         );
                     }
-                    let place = place.clone();
                     let tray_children = available_now
                         .into_iter()
                         .map(|tile_index| {
-                            let place = place.clone();
+                            let place_next = place_next.clone();
                             let tile = tiles[tile_index].clone();
                             let text = tile.text.clone();
                             let pinyin = tile.pinyin.clone();
-                            let tooltip_id = format!("sentence-tooltip-{word_id}-{tile_index}");
-                            let described_by =
-                                pinyin.as_ref().map(|_| tooltip_id.clone());
+                            let tooltip_id =
+                                format!("sentence-tooltip-{word_id}-tray-{tile_index}");
+                            let described_by = pinyin.as_ref().map(|_| tooltip_id.clone());
                             let tooltip = pinyin.map(|pinyin| {
                                 view! {
                                     <span
@@ -1188,9 +1448,26 @@ fn RebuildExercise(
                                     <button
                                         type="button"
                                         class="sentence-tile"
+                                        draggable="true"
                                         data-tile-index=tile_index.to_string()
                                         aria-describedby=described_by
-                                        on:click=move |_| place(tile_index)
+                                        on:click=move |_| place_next(tile_index)
+                                        on:dragstart=move |ev: web_sys::DragEvent| {
+                                            set_drag_source
+                                                .set(Some(DragSource::Tray(tile_index)));
+                                            if let Some(data) = ev.data_transfer() {
+                                                let _ = data
+                                                    .set_data(
+                                                        "text/plain",
+                                                        &format!("tray:{tile_index}"),
+                                                    );
+                                                data.set_effect_allowed("move");
+                                            }
+                                        }
+                                        on:dragend=move |_: web_sys::DragEvent| {
+                                            set_drag_source.set(None);
+                                            set_drop_target.set(None);
+                                        }
                                     >
                                         {text}
                                     </button>
@@ -1200,28 +1477,77 @@ fn RebuildExercise(
                             .into_any()
                         })
                         .collect::<Vec<_>>();
+                    let remove_placed_for_tray = remove_placed.clone();
                     view! {
                         <div class="sentence-rebuild">
                             <p class="sentence-translation">{translation.clone()}</p>
                             <div class="sentence-built" aria-label="Your sentence">
                                 {built_children}
                             </div>
-                            <div class="sentence-tray">
+                            <div
+                                class=move || {
+                                    if drop_target.get() == Some(DropTarget::Tray) {
+                                        "sentence-tray drop-target"
+                                    } else {
+                                        "sentence-tray"
+                                    }
+                                }
+                                on:dragenter=move |ev: web_sys::DragEvent| {
+                                    ev.prevent_default();
+                                }
+                                on:dragover=move |ev: web_sys::DragEvent| {
+                                    if !matches!(
+                                        drag_source.get_untracked(),
+                                        Some(DragSource::Placed(_))
+                                    ) {
+                                        return;
+                                    }
+                                    ev.prevent_default();
+                                    if let Some(data) = ev.data_transfer() {
+                                        data.set_drop_effect("move");
+                                    }
+                                    set_drop_target
+                                        .update(|target| {
+                                            if *target != Some(DropTarget::Tray) {
+                                                *target = Some(DropTarget::Tray);
+                                            }
+                                        });
+                                }
+                                on:drop=move |ev: web_sys::DragEvent| {
+                                    ev.prevent_default();
+                                    let source = drag_source.get_untracked();
+                                    set_drag_source.set(None);
+                                    set_drop_target.set(None);
+                                    if let Some(DragSource::Placed(slot)) = source {
+                                        remove_placed_for_tray(slot);
+                                    }
+                                }
+                            >
                                 {tray_children}
                             </div>
                             <p class=move || {
                                 if message.get().is_empty() {
                                     "message".to_owned()
-                                } else if correct.get() {
-                                    "message correct".to_owned()
                                 } else {
-                                    "message wrong".to_owned()
+                                    tone.get().class().to_owned()
                                 }
                             }>
                                 {move || message.get()}
                             </p>
                             <div class="row">
-                                <button on:click=undo>"Undo"</button>
+                                <button
+                                    disabled=move || history.get().is_empty()
+                                    on:click=undo
+                                >
+                                    "Undo"
+                                </button>
+                                <button
+                                    class="restore-order"
+                                    title="Put every word in the order of the finished sentence (reveals the answer; does not count as solved)"
+                                    on:click=restore_order.clone()
+                                >
+                                    "Put words in order"
+                                </button>
                                 <button on:click=shuffle_again.clone()>"Shuffle again"</button>
                             </div>
                         </div>
